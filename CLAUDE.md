@@ -21,7 +21,9 @@
 - `assets/kg-music.js`：共用的**音樂與音效引擎**（要在 common.js 後面載入）。
 - `assets/vendor/three/`：three.js r170 和少數 addons（3D 遊戲用 importmap 載入，參考 `games/neon-breaker/`）。
 - `assets/thumbs/<slug>.jpg`：首頁縮圖（800×600 視窗、deviceScaleFactor 0.6 截標題畫面，存成 480×360 jpg）。
-- `sw.js`：離線快取（stale-while-revalidate）。新增遊戲**不用改** sw.js。
+- `sw.js`：離線快取。有存過的檔案直接用，更新靠 `versions.json`（每個檔案內容的指紋）：只重新下載內容有變的檔案。
+  GitHub Pages 每次上線所有檔案的 ETag／修改時間都會變，**不能用 ETag 判斷新版**。新增遊戲**不用改** sw.js。
+- `versions.json`：`python3 tools/make-versions.py` 產生，**每次上線前都要重跑**（`--check` 可檢查是不是最新）。
 - `README.md`、`manifest.webmanifest`：遊戲總數和列表。
 
 ## 新增遊戲時要改的地方（上架清單）
@@ -31,7 +33,8 @@
 3. `index.html`：`GAMES` 加一列、`SUBS` 對應小分類加 slug；「N 個」出現 2 次（meta description、`.sub`）都要改；有額外檔案就加進預先下載清單。
 4. `manifest.webmanifest`：description 裡的「N 個」。
 5. `README.md`：開頭「N 個」、遊戲表加一列 `| N | emoji 名稱 | 分類 | 玩法 |`；3D 遊戲加進「…用 three.js」那一句。
-6. 上線：推到工作分支 → 開 PR 到 `main` → squash merge → 等 GitHub Pages（約 1～2 分鐘）→ 確認線上「N 個」和每個新遊戲網址都是 200。
+6. 跑 `python3 tools/make-versions.py` 更新 `versions.json`（任何檔案有改都要，不只新增遊戲）。
+7. 上線：推到工作分支 → 開 PR 到 `main` → squash merge → 等 GitHub Pages（約 1～2 分鐘）→ 確認線上「N 個」和每個新遊戲網址都是 200。
 
 ## 音樂與音效（一定要做）
 

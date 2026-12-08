@@ -25,7 +25,7 @@
   #bPause:active { transform: scale(.92); }
 
   #topbar { display: flex; align-items: center; justify-content: center; gap: 10px; pointer-events: none; white-space: nowrap; overflow: hidden; }
-  #topbar .rd { font-family: var(--sf); font-weight: 900; font-size: 19px; color: var(--gold); letter-spacing: 2px; text-shadow: 0 2px 0 rgba(0, 0, 0, .5); }
+  #topbar .rd { padding: 2px 10px; border-radius: 99px; background: rgba(20, 10, 4, .55); font-family: var(--sf); font-weight: 900; font-size: 19px; color: var(--gold); letter-spacing: 2px; text-shadow: 0 2px 0 rgba(0, 0, 0, .5); }
   #topbar .rd small { font-size: 13px; color: var(--mut); font-weight: 700; letter-spacing: 1px; }
   #topbar .who { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 99px; background: rgba(0, 0, 0, .35); border: 1px solid var(--line); font-size: 14.5px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
   .dot { flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55); display: inline-block; }
@@ -188,7 +188,11 @@
   .newrec { display: inline-block; padding: 2px 12px; border-radius: 6px; background: var(--red); color: #fff3da; font-weight: 800; letter-spacing: 2px; font-size: 14px; margin: 2px 0 6px; }
   body.short .big { font-size: 36px; }
   body.short .stars svg { width: 28px; height: 28px; }
-  body.short .rank div { padding: 4px 10px; }
+  body.short .rank div { padding: 3px 10px; font-size: 14px; }
+  body.short .rank .sc { font-size: 16px; }
+  body.land.short .resgrid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; align-items: center; }
+  body.land.short .resgrid .rank { margin-top: 0; }
+  body.land.short .card.wide { width: min(680px, 100%); }
   .pass .who2 { font-family: var(--sf); font-size: 34px; font-weight: 900; color: var(--gold); margin: 6px 0; letter-spacing: 3px; display: flex; align-items: center; justify-content: center; gap: 10px; }
   .pass .who2 .dot { width: 22px; height: 22px; }
 </style>
@@ -332,7 +336,7 @@ var DF = (function () {
 
   /* ---------- 困難電腦：把整回合每一種保留方式的期望值算出來 ---------- */
   // 每一格「留著以後再填」平均還值多少分（用自我對戰調過）
-  var PAR = [1.9, 5.2, 8.4, 11.9, 15.3, 18.7, 20.5, 12.2, 22.3, 29.2, 32.3, 17.5, 22.2];
+  var PAR = [1.9, 5.2, 8.4, 11.9, 15.3, 18.7, 23.5, 15.2, 22.3, 29.2, 32.3, 14.5, 25.2];
   var BONUS_W = 1.3;
   var UDIST = [0.02, 0.07, 0.19, 0.37, 0.28, 0.07]; // 上半部某一格將來拿到 n 顆的大約機率
   var BONUS_P = [];
@@ -370,7 +374,7 @@ var DF = (function () {
     };
   }
   function solveTurn(sheet) {
-    var U = makeUtil(sheet), V0 = new Float64Array(FULL.length), BEST0 = new Int8Array(FULL.length);
+    var U = makeUtil(sheet), V0 = new Float64Array(FULL.length), BEST0 = new Int8Array(FULL.length), SC0 = new Int16Array(FULL.length);
     for (var i = 0; i < FULL.length; i++) {
       var m = FULL[i], op = options(sheet, m.c, m.sum), best = -1e9, bc = -1;
       for (var k = 0; k < NC; k++) {
@@ -378,7 +382,7 @@ var DF = (function () {
         var u = U(k, m.c, op.score[k]) + op.ybonus;
         if (u > best) { best = u; bc = k; }
       }
-      V0[i] = best; BEST0[i] = bc;
+      V0[i] = best; BEST0[i] = bc; SC0[i] = bc >= 0 ? op.score[bc] : 0;
     }
     function expect(V) {
       var E = new Float64Array(MS.length);
@@ -391,7 +395,7 @@ var DF = (function () {
       return V;
     }
     var E1 = expect(V0), V1 = keepBest(E1), E2 = expect(V1);
-    return { V0: V0, BEST0: BEST0, E1: E1, E2: E2, U: U };
+    return { V0: V0, BEST0: BEST0, SC0: SC0, E1: E1, E2: E2, U: U };
   }
   function bestHold(sol, dice, rollsLeft) {
     var m = BY_KEY[keyOf(countsOf(dice))], E = rollsLeft >= 2 ? sol.E2 : sol.E1, best = -1e9, bk = null;
@@ -407,9 +411,10 @@ var DF = (function () {
     return idx;
   }
   function bestCat(sol, dice) { return sol.BEST0[BY_KEY[keyOf(countsOf(dice))].fid]; }
+  // 提示用：保留之後「成功」（分數不輸這格平常的水準）最常落在哪一格
   function targetOf(sol, keep) {
     var acc = new Float64Array(NC), o = keep.outs;
-    for (var q = 0; q < o.length; q += 2) acc[sol.BEST0[o[q]]] += o[q + 1];
+    for (var q = 0; q < o.length; q += 2) { var f = o[q], c = sol.BEST0[f]; if (sol.SC0[f] > 0 && sol.SC0[f] >= (c < 6 ? 3 * (c + 1) : PAR[c] * 0.9)) acc[c] += o[q + 1]; }
     var bc = 0; for (var k = 1; k < NC; k++) if (acc[k] > acc[bc]) bc = k;
     return { cat: bc, p: acc[bc] };
   }
@@ -1479,7 +1484,7 @@ function showHint() {
       var tg = DF.targetOf(sol, b.keep);
       var vals = idx.map(function (i) { return G.dice[i]; });
       hintState = { keep: keep, idx: idx };
-      msg = '建議<em>' + diceWords(vals) + '</em>（綠框），目標<b>「' + CATS[tg.cat] + '」</b>，約 ' + Math.round(tg.p * 100) + '% 會填這格。';
+      msg = '建議<em>' + diceWords(vals) + '</em>（綠框），目標<b>「' + CATS[tg.cat] + '」</b>，約 ' + Math.round(tg.p * 100) + '% 做得到。';
       if (cat >= 0 && op.score[cat] > 0 && G.rolls === 2) msg += ' 現在就填的話，最好是「' + CATS[cat] + '」' + op.score[cat] + ' 分。';
     }
   } else {
@@ -1680,7 +1685,7 @@ function renderCtrl() {
 }
 function renderAll() { renderTop(); renderSheet(); renderCtrl(); }
 function hideAll() { $('ovPause').classList.add('hide'); hideCard(); }
-function showCard(html) { $('cardBody').innerHTML = html; $('ovCard').classList.remove('hide'); $('cardBody').scrollTop = 0; }
+function showCard(html) { $('cardBody').classList.remove('wide'); $('cardBody').innerHTML = html; $('ovCard').classList.remove('hide'); $('cardBody').scrollTop = 0; }
 function hideCard() { $('ovCard').classList.add('hide'); }
 function showPassCard() {
   var p = curP();
@@ -1699,9 +1704,10 @@ function showResults(rank, me, newBest, dayBest) {
   var t = me.t, stars = t >= 240 ? 3 : t >= 180 ? 2 : t >= 100 ? 1 : 0;
   var place = rank.findIndex(function (x) { return x.i === me.i; }) + 1;
   var title = G.mode === 'cpu' ? (place === 1 ? '你贏了！' : '第 ' + place + ' 名') : G.mode === 'pass' ? esc(rank[0].p.name) + ' 獲勝！' : G.mode === 'daily' ? '今日挑戰完成' : '完成！';
-  var html = '<div class="res">' + (G.mode === 'daily' ? G.day + ' 每日挑戰' : '13 回合結束') + '</div><h2>' + title + '</h2>';
+  var html = '<div class="resgrid"><div class="rl"><div class="res">' + (G.mode === 'daily' ? G.day + ' 每日挑戰' : '13 回合結束') + '</div><h2>' + title + '</h2>';
   if (G.mode !== 'pass') html += '<div class="big">' + t + ' 分</div><div class="stars">' + starSvg(stars >= 1, 0.15) + starSvg(stars >= 2, 0.3) + starSvg(stars >= 3, 0.45) + '</div>';
   if (newBest) html += '<div class="newrec">新紀錄！</div>';
+  html += '</div><div class="rr">';
   if (rank.length > 1) {
     html += '<div class="rank">';
     rank.forEach(function (x, n) {
@@ -1711,10 +1717,10 @@ function showResults(rank, me, newBest, dayBest) {
   }
   var p = me.p, us = DF.upperSum(p.sheet);
   if (G.mode !== 'pass') html += '<p class="brk">上半部 <b>' + us + '</b>' + (us >= 63 ? '（<b>+35</b> 獎勵）' : '（差 ' + (63 - us) + ' 分拿獎勵）') + '・下半部 <b>' + DF.lowerSum(p.sheet) + '</b>' + (p.ybonus ? '・五同獎勵 <b>+' + p.ybonus + '</b>' : '') + (p.fives ? '・擲出五同 <b>' + p.fives + '</b> 次' : '') + '<br>最佳紀錄 <b>' + (STATS.best || t) + '</b>' + (dayBest != null ? '・今日最佳 <b>' + dayBest + '</b>' : '') + '</p>';
-  html += '<div class="acts"><button class="gbtn pri" id="cAgain">再玩一次</button><button class="gbtn" id="cTitle2">回標題</button></div>';
+  html += '<div class="acts"><button class="gbtn pri" id="cAgain">再玩一次</button><button class="gbtn" id="cTitle2">回標題</button></div></div></div>';
   setTimeout(function () {
     if (!G || !G.over) return;
-    showCard(html);
+    showCard(html); $('cardBody').classList.add('wide');
     $('cAgain').onclick = function () { sfx('ui'); hideCard(); startGame(G.mode); };
     $('cTitle2').onclick = function () { sfx('ui'); hideCard(); toTitle(); };
   }, 900);

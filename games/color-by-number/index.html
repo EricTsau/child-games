@@ -1,0 +1,1687 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>照數字塗色</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>
+:root { --ink: #4a3b52; --paper: #f6efe2; --coral: #ff7a6b; --teal: #3fb6a8; --mus: #f5c14b; --card: #fffdf8; }
+html, body { height: 100%; overflow: hidden; }
+body { height: 100vh; height: 100dvh; background: #f3eadb; touch-action: none; color: var(--ink); }
+.hide { display: none !important; }
+button { font-family: var(--kg-font); color: var(--ink); }
+
+/* ---- 畫布 ---- */
+#stage { position: fixed; left: 0; top: 0; width: 10px; height: 10px; z-index: 1; }
+#cv { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+#cv.hand { cursor: grab; }
+#hud {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30;
+  max-width: calc(100% - 136px); display: flex; align-items: center; gap: 8px;
+  background: #fff; border-radius: 999px; padding: 6px 14px; box-shadow: 0 3px 0 rgba(74,59,82,.14);
+  font-weight: 800; font-size: 15px; pointer-events: none; white-space: nowrap;
+}
+#hud .nm { overflow: hidden; text-overflow: ellipsis; }
+#hud .bar { width: 60px; height: 10px; border-radius: 5px; background: #eee4f0; overflow: hidden; flex: none; }
+#hud .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ff9a7a, #ffcf5a); transition: width .25s; }
+#hud .pc { min-width: 3em; text-align: right; color: #c0563f; }
+.rb {
+  position: fixed; right: 12px; top: 64px; z-index: 31; width: 44px; height: 44px; border-radius: 50%;
+  border: 3px solid #fff; padding: 0; cursor: pointer; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 30%, #ffb9a8, #ff7a6b); box-shadow: 0 4px 0 #c4513f, 0 8px 14px rgba(0,0,0,.18);
+}
+.rb svg { width: 22px; height: 22px; }
+.rb:active { transform: translateY(3px); box-shadow: 0 1px 0 #c4513f; }
+
+#panel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  padding: 10px 8px 10px; background: linear-gradient(180deg, rgba(243,234,219,0), rgba(243,234,219,.97) 14px);
+}
+#tools { display: flex; justify-content: center; gap: 6px; margin-bottom: 8px; }
+.tb {
+  width: 52px; height: 50px; border: none; border-radius: 14px; background: #fff; cursor: pointer;
+  box-shadow: 0 3px 0 rgba(74,59,82,.16); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; font-weight: 800; font-size: 11px; padding: 0; position: relative; flex: none;
+}
+.tb svg { width: 22px; height: 22px; }
+.tb:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(74,59,82,.16); }
+.tb.on { background: #ffe7a8; box-shadow: inset 0 0 0 3px #f5b83d; }
+.tb .cnt {
+  position: absolute; right: -5px; top: -5px; background: var(--coral); color: #fff; border-radius: 999px;
+  font-size: 11px; min-width: 19px; height: 19px; line-height: 19px; padding: 0 5px; border: 2px solid #fff;
+}
+.tb.lock { opacity: .45; }
+#pal { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 7px; }
+.sw {
+  width: var(--sw, 46px); height: var(--sw, 46px); border-radius: 50%; border: 3px solid #fff; background: var(--c); flex: none;
+  box-shadow: 0 3px 0 rgba(74,59,82,.22); position: relative; cursor: pointer; padding: 0;
+  font-weight: 900; font-size: 18px; color: var(--t); transition: transform .12s;
+}
+.sw i {
+  position: absolute; bottom: -6px; right: -7px; font-style: normal; font-size: 10px; font-weight: 800; background: #fff;
+  color: var(--ink); border-radius: 999px; padding: 0 4px; min-width: 18px; line-height: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.2);
+}
+.sw.on { transform: scale(1.14); box-shadow: 0 0 0 3px var(--ink), 0 4px 0 rgba(74,59,82,.2); }
+.sw.done { opacity: .55; }
+.sw.done i { background: #7bd88f; color: #fff; }
+body.kids .sw { width: var(--sw, 54px); height: var(--sw, 54px); font-size: 22px; }
+body.land #panel { position: static; padding: 0; background: none; }
+body.land #tools { position: fixed; left: 8px; top: 66px; flex-direction: column; margin: 0; z-index: 20; gap: 5px; }
+body.land .tb { height: 44px; }
+body.land #pal {
+  position: fixed; right: 6px; top: 112px; bottom: 4px; width: 128px; z-index: 20; justify-content: center;
+  align-content: flex-start; overflow-y: auto; touch-action: pan-y; padding: 8px 4px 10px; gap: 10px 8px;
+}
+body.land.kids #pal { width: 140px; }
+
+/* ---- 畫面 ---- */
+.scr {
+  position: fixed; inset: 0; z-index: 8000; display: flex; flex-direction: column; align-items: center;
+  background: radial-gradient(circle at 20% 15%, #fff7e8 0, rgba(255,247,232,0) 40%),
+    radial-gradient(circle at 85% 80%, #ffe6dc 0, rgba(255,230,220,0) 45%), var(--paper);
+  padding: 16px 16px 14px; overflow: hidden; touch-action: none; animation: kg-fade .25s ease;
+}
+.dots { position: absolute; inset: 0; pointer-events: none; opacity: .5;
+  background-image: radial-gradient(circle, #e7dccb 1.5px, transparent 1.6px); background-size: 26px 26px; }
+.logo { display: flex; gap: 6px; margin-top: 54px; flex: none; position: relative; }
+.logo span {
+  position: relative; width: clamp(48px, 15vw, 76px); height: clamp(48px, 15vw, 76px); border-radius: 18px;
+  display: grid; place-items: center; font-weight: 900; font-size: clamp(28px, 9vw, 46px); color: #fff;
+  background: var(--c); box-shadow: 0 5px 0 rgba(74,59,82,.22); text-shadow: 0 2px 0 rgba(0,0,0,.18);
+  animation: wob 3s ease-in-out infinite; animation-delay: var(--d);
+}
+.logo span i {
+  position: absolute; left: -6px; top: -7px; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: var(--ink);
+  font-size: 13px; font-style: normal; display: grid; place-items: center; text-shadow: none; box-shadow: 0 2px 0 rgba(0,0,0,.12);
+}
+@keyframes wob { 0%, 100% { transform: rotate(-3deg) translateY(0); } 50% { transform: rotate(3deg) translateY(-4px); } }
+.tsub { margin-top: 10px; font-weight: 800; font-size: 15px; background: #fff; border-radius: 999px; padding: 4px 16px; flex: none; position: relative; }
+.tmain { flex: 1; min-height: 0; width: 100%; max-width: 760px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; position: relative; }
+.tprev { position: relative; flex: 0 1 auto; min-height: 0; aspect-ratio: 1; height: min(36vh, 300px); max-width: 76vw; }
+.tprev canvas { width: 100%; height: 100%; display: block; border-radius: 18px; image-rendering: pixelated; background: #fff;
+  box-shadow: 0 0 0 6px #fff, 0 10px 24px rgba(74,59,82,.2); }
+.tprev b { position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); background: var(--ink); color: #fff; font-size: 13px;
+  padding: 2px 12px; border-radius: 999px; white-space: nowrap; }
+.tbtns { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: none; }
+.big {
+  min-width: 220px; height: 64px; border: 4px solid #fff; border-radius: 999px; cursor: pointer; padding: 0 26px;
+  font-weight: 900; font-size: 26px; color: #fff; letter-spacing: 2px;
+  background: linear-gradient(180deg, #ff9f8a, #ff6b5a); box-shadow: 0 6px 0 #c4513f, 0 12px 22px rgba(196,81,63,.3);
+  text-shadow: 0 2px 0 rgba(0,0,0,.16); animation: pulse 1.4s ease-in-out infinite;
+}
+.big:active { transform: translateY(5px); box-shadow: 0 1px 0 #c4513f; animation: none; }
+@keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+.row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.pill {
+  height: 44px; border: 3px solid #fff; border-radius: 999px; padding: 0 16px; cursor: pointer; font-weight: 800; font-size: 16px;
+  background: #fff; box-shadow: 0 4px 0 rgba(74,59,82,.15); white-space: nowrap;
+}
+.pill:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(74,59,82,.15); }
+.pill.teal { background: linear-gradient(180deg, #7fe0d3, #3fb6a8); color: #fff; box-shadow: 0 4px 0 #2a8a7f; }
+.pill.yel { background: linear-gradient(180deg, #ffe58a, #f5c14b); color: #6b4a00; box-shadow: 0 4px 0 #c48a12; }
+.tg { height: 38px; font-size: 14px; padding: 0 12px; }
+.tg.off { opacity: .55; }
+.rec { font-size: 13px; font-weight: 800; opacity: .8; }
+
+/* 圖庫 */
+.ghead { width: 100%; display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 60px; flex: none; position: relative; }
+.ghead h2 { margin: 0; font-size: 24px; font-weight: 900; }
+.gbar { width: 100%; max-width: 900px; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; flex: none; position: relative; }
+.chips { display: flex; gap: 6px; overflow-x: auto; touch-action: pan-x; padding: 2px 2px 6px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; height: 38px; border: none; border-radius: 999px; padding: 0 14px; background: #fff; font-weight: 800; font-size: 15px;
+  box-shadow: 0 3px 0 rgba(74,59,82,.14); cursor: pointer; }
+.chip.on { background: var(--ink); color: #fff; }
+.gopt { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.seg { display: flex; background: #fff; border-radius: 999px; padding: 3px; box-shadow: 0 3px 0 rgba(74,59,82,.14); }
+.seg button { border: none; background: none; height: 34px; padding: 0 12px; border-radius: 999px; font-weight: 800; font-size: 14px; cursor: pointer; }
+.seg button.on { background: var(--coral); color: #fff; }
+.ggrid {
+  flex: 1; min-height: 0; width: 100%; max-width: 900px; overflow-y: auto; touch-action: pan-y; margin-top: 10px; position: relative;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; padding: 4px 4px 16px; align-content: start;
+}
+.card {
+  position: relative; border: none; border-radius: 18px; background: #fff; padding: 8px 8px 6px; cursor: pointer;
+  box-shadow: 0 4px 0 rgba(74,59,82,.15); display: flex; flex-direction: column; align-items: center; gap: 4px;
+  animation: kg-pop .35s cubic-bezier(.2,1.5,.4,1) both;
+}
+.card:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(74,59,82,.15); }
+.card canvas { width: 100%; aspect-ratio: 1; border-radius: 10px; background: #f3eee6; image-rendering: pixelated; display: block; }
+.card .n { font-weight: 800; font-size: 14px; line-height: 1.15; text-align: center; }
+.card .p { position: absolute; top: 4px; right: 4px; font-size: 11px; font-weight: 900; background: var(--ink); color: #fff; border-radius: 999px; padding: 1px 7px; }
+.card .p.ok { background: #46b864; }
+.card .dly { position: absolute; top: 4px; left: 4px; font-size: 11px; font-weight: 900; background: var(--mus); color: #6b4a00; border-radius: 999px; padding: 1px 7px; }
+
+/* 遮罩 */
+.ov { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(60, 44, 70, .42); backdrop-filter: blur(3px); animation: kg-fade .2s ease; }
+.box {
+  width: min(380px, 100%); max-height: 100%; overflow-y: auto; background: var(--card); border: 5px solid #fff; border-radius: 28px;
+  padding: 20px 18px 18px; text-align: center; box-shadow: 0 18px 40px rgba(60,44,70,.35); animation: kg-pop .3s cubic-bezier(.2,1.6,.4,1);
+  display: flex; flex-direction: column; gap: 10px; align-items: stretch; touch-action: pan-y;
+}
+.box h2 { margin: 0; font-size: 26px; font-weight: 900; }
+.box .pill { width: 100%; }
+.box .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rbox { width: min(420px, 100%); flex-direction: column; }
+.rbox .rc { display: flex; justify-content: center; }
+#rcv { width: min(62vw, 36vh, 300px); aspect-ratio: 1; border-radius: 14px; background: #fff; box-shadow: 0 0 0 4px #fff, 0 6px 16px rgba(60,44,70,.2); display: block; }
+.rinfo { display: flex; flex-direction: column; gap: 8px; }
+.stars { display: flex; justify-content: center; gap: 6px; height: 44px; }
+.stars svg { width: 44px; height: 44px; transform: scale(0); }
+.stars svg.in { animation: kg-pop .4s cubic-bezier(.2,1.8,.4,1) forwards; }
+.rmsg { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.45; }
+@media (min-aspect-ratio: 1/1) and (max-height: 560px) {
+  .ov { padding: 10px 66px; }
+  .rbox { width: min(640px, 100%); flex-direction: row; align-items: center; padding: 14px; }
+  #rcv { width: min(42vw, 64vh, 300px); }
+  .rinfo { flex: 1; }
+}
+
+/* 教學泡泡 */
+#coach {
+  position: fixed; z-index: 8800; max-width: min(300px, 80vw); background: var(--ink); color: #fff; font-weight: 800; font-size: 16px;
+  border-radius: 16px; padding: 10px 14px; pointer-events: none; box-shadow: 0 8px 20px rgba(0,0,0,.2); line-height: 1.4;
+  animation: kg-pop .3s ease;
+}
+#coach::after { content: ''; position: absolute; left: var(--ax, 50%); border: 10px solid transparent; transform: translateX(-50%); }
+#coach.dn::after { top: 100%; border-top-color: var(--ink); }
+#coach.up::after { bottom: 100%; border-bottom-color: var(--ink); }
+#coach.nx::after { display: none; }
+#ring { position: fixed; z-index: 8790; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; pointer-events: none;
+  border: 4px solid #ff7a6b; animation: ring 1s ease-out infinite; }
+@keyframes ring { 0% { transform: scale(.5); opacity: 1; } 100% { transform: scale(1.3); opacity: 0; } }
+
+/* 橫式（手機橫拿） */
+@media (min-aspect-ratio: 1/1) and (max-height: 560px) {
+  .logo { margin-top: 8px; }
+  .logo span { width: 46px; height: 46px; font-size: 27px; border-radius: 14px; }
+  .tsub { margin-top: 6px; font-size: 13px; }
+  .tmain { flex-direction: row; gap: 28px; }
+  .tprev { height: min(52vh, 250px); max-width: 40vw; }
+  .tbtns .row:nth-child(3) { max-width: 380px; }
+  .big { height: 56px; font-size: 22px; min-width: 200px; }
+  .tbtns { gap: 8px; }
+  .pill { height: 40px; font-size: 15px; }
+  .tg { height: 34px; font-size: 13px; }
+  .ghead { min-height: 44px; }
+  .ghead h2 { font-size: 20px; }
+  .gbar { flex-direction: row; align-items: center; margin-top: 4px; padding: 0 56px 0 4px; position: static; }
+  #gBack { position: absolute; left: 70px; top: 14px; }
+  .chips { flex: 1; min-width: 0; }
+  .ggrid { margin-top: 4px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+}
+@media (max-height: 640px) and (max-aspect-ratio: 1/1) {
+  .tprev { height: 26vh; }
+  .logo { margin-top: 50px; }
+}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="hud" class="hide"><span class="nm" id="hName"></span><span class="bar"><i id="hBar"></i></span><span class="pc" id="hPct">0%</span></div>
+<button id="pauseBtn" class="rb hide" aria-label="暫停"><svg viewBox="0 0 40 40"><rect x="9" y="7" width="8" height="26" rx="3" fill="#fff"/><rect x="23" y="7" width="8" height="26" rx="3" fill="#fff"/></svg></button>
+<div id="panel" class="hide">
+  <div id="tools">
+    <button class="tb" id="tHint" aria-label="找一格"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="#d9f2ff" stroke="#4a3b52" stroke-width="2.4"/><path d="M15 15l5.5 5.5" stroke="#4a3b52" stroke-width="3" stroke-linecap="round"/><circle cx="10" cy="10" r="2.2" fill="#ff7a6b"/></svg>找一格</button>
+    <button class="tb" id="tBucket" aria-label="油漆桶"><svg viewBox="0 0 24 24"><path d="M4 9l8-6 8 6-8 10z" fill="#ffd25a" stroke="#4a3b52" stroke-width="2" stroke-linejoin="round"/><path d="M4 9h16" stroke="#4a3b52" stroke-width="2"/><path d="M20 11c1.5 2.5 2 4 1 5.2-1 1-2.6.2-2.4-1.4.1-1.2.8-2.4 1.4-3.8z" fill="#ff7a6b"/></svg>油漆桶<span class="cnt" id="bkCnt">0</span></button>
+    <button class="tb" id="tHand" aria-label="移動"><svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20" stroke="#4a3b52" stroke-width="2.4" stroke-linecap="round"/><path d="M12 2l-3 3h6zM12 22l-3-3h6zM2 12l3-3v6zM22 12l-3-3v6z" fill="#4a3b52"/></svg>移動</button>
+    <button class="tb" id="tOut" aria-label="縮小"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#fff" stroke="#4a3b52" stroke-width="2.4"/><path d="M7.5 12h9" stroke="#4a3b52" stroke-width="2.8" stroke-linecap="round"/></svg>縮小</button>
+    <button class="tb" id="tIn" aria-label="放大"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#fff" stroke="#4a3b52" stroke-width="2.4"/><path d="M7.5 12h9M12 7.5v9" stroke="#4a3b52" stroke-width="2.8" stroke-linecap="round"/></svg>放大</button>
+    <button class="tb" id="tFit" aria-label="全圖"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="#ffe7a8"/><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" fill="none" stroke="#4a3b52" stroke-width="2.4" stroke-linecap="round"/></svg>全圖</button>
+  </div>
+  <div id="pal"></div>
+</div>
+
+<!-- 標題 -->
+<div id="title" class="scr">
+  <div class="dots"></div>
+  <div class="logo" id="logo"></div>
+  <div class="tsub">點顏色、找數字，一格一格塗出一幅畫</div>
+  <div class="tmain">
+    <div class="tprev"><canvas id="tcv" width="20" height="20"></canvas><b id="tcap">今日一張</b></div>
+    <div class="tbtns">
+      <button class="big" id="bStart">開始塗色</button>
+      <div class="row">
+        <button class="pill yel" id="bDaily">今日一張</button>
+        <button class="pill teal hide" id="bCont">繼續</button>
+        <button class="pill" id="bHow">怎麼玩</button>
+      </div>
+      <div class="row">
+        <button class="pill tg" id="tgKids">小小孩模式</button>
+        <button class="pill tg" id="tgPrev">防止塗錯</button>
+        <button class="pill tg" id="tgMusic">音樂</button>
+        <button class="pill tg" id="tgSfx">音效</button>
+      </div>
+      <div class="rec" id="tRec"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 圖庫 -->
+<div id="gallery" class="scr hide">
+  <div class="dots"></div>
+  <div class="ghead"><h2>選一張圖</h2></div>
+  <div class="gbar">
+    <div class="chips" id="gCats"></div>
+    <div class="gopt">
+      <button class="pill tg" id="gBack">‹ 標題</button>
+      <div class="seg" id="gStyle"><button data-v="r">大色塊</button><button data-v="p">像素格</button></div>
+      <div class="seg" id="gSize"><button data-v="16">16</button><button data-v="24">24</button><button data-v="32">32</button><button data-v="40">40</button></div>
+    </div>
+  </div>
+  <div class="ggrid" id="gGrid"></div>
+</div>
+
+<!-- 暫停 -->
+<div id="pause" class="ov hide">
+  <div class="box">
+    <h2>休息一下</h2>
+    <button class="pill teal" id="pResume">繼續塗色</button>
+    <div class="two"><button class="pill tg" id="pMusic">音樂</button><button class="pill tg" id="pSfx">音效</button></div>
+    <button class="pill tg" id="pPrev">防止塗錯</button>
+    <button class="pill" id="pRestart">重新開始這張</button>
+    <button class="pill" id="pGal">回圖庫</button>
+  </div>
+</div>
+
+<!-- 完成 -->
+<div id="result" class="ov hide">
+  <div class="box rbox">
+    <div class="rc"><canvas id="rcv" width="480" height="480"></canvas></div>
+    <div class="rinfo">
+      <h2 id="rTitle">完成了！</h2>
+      <div class="stars" id="rStars"></div>
+      <p class="rmsg" id="rMsg"></p>
+      <div class="two"><button class="pill yel" id="rSave">下載圖片</button><button class="pill" id="rReplay">再看縮時</button></div>
+      <div class="two"><button class="pill teal" id="rNext">下一張</button><button class="pill" id="rGal">回圖庫</button></div>
+    </div>
+  </div>
+</div>
+<div id="coach" class="hide"></div>
+<div id="ring" class="hide"></div>
+
+<script src="../../assets/common.js"></script>
+<script src="../../assets/kg-music.js"></script>
+<script>
+'use strict';
+/* ===== 圖案資料：全部用基本圖形組成（100×100 座標），同一份資料可以變成「大色塊」或「像素格」 =====
+ * 每個圖形：[顏色字母 a~j][種類][數字…]，用 ; 分隔；種類大寫 = 另外再畫一個左右鏡射的
+ *   r 方形 x y w h ｜ o 圓角方形 x y w h r ｜ c 圓 cx cy r ｜ e 橢圓 cx cy rx ry [角度]
+ *   p 多邊形 x y x y… ｜ k 平滑曲線 x y… ｜ l 粗線 x1 y1 x2 y2 粗細 ｜ a 扇形 cx cy r(或 rx ry) 起角 終角
+ *   s 星星 cx cy 外半徑 內半徑 角數 旋轉 ｜ v 愛心 cx cy 大小
+ */
+const CATS = [['tw', '台灣'], ['an', '動物'], ['fd', '美食'], ['vh', '交通'], ['fs', '節慶']];
+const PICS = [
+{ id: 't101', n: '台北101', c: 'tw', p: 'bfe6ff ffffff 7cc4b4 4f9d92 f2c14e 8fd16a f6b3c4 2f5d7c 5aa04a',
+  s: 'ar0 0 100 100;be20 24 13 6;be29 19 8 6;be78 34 12 5;be71 31 7 4;gr4 60 17 28;gr80 64 16 24;hr7 64 4 5;hr13 64 4 5;hr7 72 4 5;hr13 72 4 5;hr83 68 4 5;hr90 68 4 5;hr83 76 4 5;hr90 76 4 5;fr0 86 100 14;ie22 87 9 5;ie78 87 9 5;dr40 72 20 15;hr46 78 8 9;cp41 28 59 28 57 34 43 34;dp41 34 59 34 57 40 43 40;cp41 40 59 40 57 46 43 46;dp41 46 59 46 57 52 43 52;cp41 52 59 52 57 58 43 58;dp41 58 59 58 57 64 43 64;cp41 64 59 64 57 70 43 70;dr43 70 14 2;cr45 16 10 12;dp46 12 54 12 55 16 45 16;er49 2 2 10;ec50 31 2' },
+{ id: 'bubble', n: '珍珠奶茶', c: 'tw', p: 'ffd9e6 fff7ee e0b07c 4a2c20 ff7a9c ffffff c99a6b ffe9a8',
+  s: 'ar0 0 100 100;hc14 16 5;hc86 30 4;hc12 64 3;hc88 70 4;gr0 86 100 14;ge50 88 28 4;cp27 28 73 28 67 88 33 88;bp27 28 73 28 72.3 36 27.7 36;dc38 80 4.2;dc47 82 4.2;dc56 81 4.2;dc64 78 4;dc42 72 4;dc51 73 4.2;dc60 71 4;dc47 64 3.6;dc56 63 3.6;fp31 40 35 40 37 82 34 82;ev50 52 8;fo22 22 56 7 3;fe50 22 20 6;el60 4 54 84 5.5' },
+{ id: 'bear', n: '台灣黑熊', c: 'tw', p: 'd6efc0 2d2a32 caa27c fff4d4 ffffff 8bc46a f2a0b0 5b4636',
+  s: 'ar0 0 100 100;hr8 30 6 50;fc11 26 10;fc4 36 7;fc90 30 8;fp0 80 25 75 50 79 75 75 100 80 100 100 0 100;be50 82 30 24;bC28 22 9;cC28 22 4.5;be50 44 25 22;dp30 64 40 64 50 76 60 64 70 64 50 88;ce50 54 12 9;be50 49 5 3.5;bl50 52 50 58 1.2;eC39 38 4.6;bC40.2 39.4 2.5;gE34 52 3.4 2.2;cE32 94 8 5' },
+{ id: 'lantern', n: '紅燈籠', c: 'tw', p: '24305e fff0a6 e8403f b92b31 f5b83d ffd25a ffe9a8 7a2230',
+  s: 'ar0 0 100 100;bc84 16 9;ac89 13 8;gs14 14 4 1.8 5 0;gs26 30 3 1.3 5 0;gs68 8 3 1.3 5 0;gs90 42 3 1.3 5 0;gs10 70 3 1.3 5 0;gs90 82 3 1.3 5 0;hr49 0 2 18;eo38 16 24 8 2;ce50 52 30 28;de50 52 20 27.5;ce50 52 11 27.5;de50 52 3 27.5;fc50 52 9;hc50 52 4;eo38 78 24 8 2;er48 86 4 4;fp44 90 56 90 59 100 41 100' },
+{ id: 'stall', n: '夜市小攤', c: 'tw', p: '2b2350 ff5a5f ffffff ffd166 8d5a3b f4a261 6ec6ff 3b2a20 ffe8b0',
+  s: 'ar0 0 100 100;ds10 8 2.6 1.1 5 0;ds88 10 2.6 1.1 5 0;ds50 4 2 0.9 5 0;hr0 88 100 12;eR12 30 4 58;ie50 52 34 8;hp6 24 50 10 94 24;go30 12 40 9 2;fc40 16.5 2.6;fc50 16.5 2.6;fc60 16.5 2.6;br8 24 84 12;cr18.5 24 10.5 12;cr39.5 24 10.5 12;cr60.5 24 10.5 12;cr81.5 24 10.5 12;bc13.25 36 5.25;cc23.75 36 5.25;bc34.25 36 5.25;cc44.75 36 5.25;bc55.25 36 5.25;cc65.75 36 5.25;bc76.25 36 5.25;cc86.75 36 5.25;hl14 44 86 44 0.8;dc22 45 2.4;dc36 45.5 2.4;dc50 45.8 2.4;dc64 45.5 2.4;dc78 45 2.4;fo20 48 5 15 2;fo28 47 5 16 2;fo36 48 5 15 2;hp58 52 80 52 78 62 60 62;ie64 46 2.5 4;ie74 45 2.5 4;er10 66 80 22;hr8 62 84 5;do30 71 40 11 2;bc42 76.5 2.4;bc50 76.5 2.4;bc58 76.5 2.4' },
+{ id: 'cake', n: '鳳梨酥', c: 'tw', p: 'fff1d6 ffffff d9dde8 e6a64a c98234 f7d26b 6cb25a 3f8a43 f4b9c8',
+  s: 'ar0 0 100 100;ir0 68 100 32;ir0 78 100 3;ir0 90 100 3;ce42 82 38 12;be42 80 34 9;hp74 32 70 14 78 24 82 4 86 24 94 14 90 32;gp78 30 80 16 84 26 88 16 90 30;fe84 50 13 19;el74 40 94 58 1;el74 58 94 40 1;el74 50 88 64 1;el80 64 94 52 1;el80 36 94 46 1;el74 46 84 38 1;do16 54 46 20 3;fp22 44 68 44 62 54 16 54;ep62 54 68 44 68 64 62 74;el18 64 60 64 1' },
+{ id: 'temple', n: '廟宇', c: 'tw', p: 'ffe7c2 e04b3c f08a3a 2e9d6a f6c544 8b3a2b 3f86d9 d7d0c8 a8322b c9a27a',
+  s: 'ar0 0 100 100;ec12 12 6;jr0 88 100 12;hr22 84 56 5;hr16 88 68 6;br12 56 76 28;iR12 56 6 28;fo38 63 24 21 2;el50 63 50 84 1;eC44 74 1.2;gC27 70 6;eC27 70 2.4;cp4 60 14 50 86 50 96 60;dp2 50 10 46 90 46 98 50 96 54 4 54;dP2 50 0 42 8 47;br24 34 52 13;iR24 34 4 13;gc50 40.5 4.6;cp12 36 22 26 78 26 88 36;dp8 22 16 26 84 26 92 22 90 28 10 28;dP8 22 4 14 13 20;ec50 19 4;eP43 22 45 15 47 22' },
+{ id: 'jiufen', n: '九份山城', c: 'tw', p: 'ffd3a8 fff1b8 5aa9d6 8fb3c9 6aa75b e9d8c4 5b4b55 e84a4a ffc94a b7a89a',
+  s: 'ar0 0 100 100;bc74 28 9;dp0 50 18 40 34 46 52 36 74 44 100 38 100 56 0 56;cr0 52 100 12;ep0 60 30 52 60 60 100 66 100 100 0 100;fr6 58 22 16;gp3 58 17 49 31 58;ir10 62 5 6;ir19 62 5 6;fr36 66 24 15;gp33 66 48 57 63 66;ir40 70 6 6;ir50 70 6 6;fr66 76 26 16;gp63 76 79 67 95 76;ir70 80 6 7;ir81 80 6 7;fr4 84 28 16;gp1 84 18 75 35 84;ir8 88 8 8;ir20 88 8 8;jp36 100 44 84 52 84 60 100;gl0 50 100 62 0.6;hc12 53.9 3;hc26 55.6 3;hc40 57.3 3;hc54 59 3;hc68 60.7 3;hc82 62.3 3' },
+{ id: 'mazu', n: '媽祖遶境', c: 'tw', p: 'cfe8ff ffffff d9363e f3c13a 7a4a2a ffd84a 3bb273 f2c9a0 3a2c3f e8c79a',
+  s: 'ar0 0 100 100;jr0 82 100 18;bc10 80 8;bc20 84 7;bc88 82 8;bc80 86 6;bc30 12 6;bc38 10 5;eL12 12 12 84 1.6;fP12 14 30 22 12 30;gP12 32 28 39 12 46;er6 62 88 4;cp30 30 50 14 70 30;dp22 34 30 28 70 28 78 34 74 37 26 37;dc50 13 3.2;co30 37 40 33 3;dr30 37 40 4;dr30 66 40 4;io37 43 26 21 3;he50 55 7 8;dp42 49 50 41 58 49;cc50 52.5 1.4;dC30 70 3;dC40 72 2' },
+{ id: 'cat', n: '小貓咪', c: 'an', p: 'd6ecff f6a04d fff6ea ff9fb2 7ccf6b 3a2e39 8f7ad6 d97a2b',
+  s: 'ar0 0 100 100;ge50 92 46 12;bk72 90 88 84 94 68 90 60 86 70 80 84;be50 76 24 20;ce50 80 12 13;bP25 32 29 7 46 24;dP29 28 31 13 42 24;be50 44 29 24;hp45 20 55 20 53 29 47 29;hP22 40 30 41 29 44 22 43;ce50 56 11 9;eE39 41 5.5 6;fE39 42 2.2 4.6;cE37.5 39.5 1.4 1.4;dp46.5 50 53.5 50 50 53.5;fl50 53.5 50 57 0.8;dE31 52 4.2 2.6;cE40 95 7 4' },
+{ id: 'leopard', n: '石虎', c: 'an', p: 'e4f2d0 c99a62 fff2d9 4b3a2e a9d36b 262026 6aa84f e88a8a',
+  s: 'ar0 0 100 100;gc6 92 16;gc94 94 16;gc22 100 10;bk14 104 20 84 50 78 80 84 86 104;bE27 26 10 12 -10;cE27 28 4.5 6 -10;cE25 18 2.5 3 -10;be50 52 31 28;cP43 24 46 24 47 42 44 42;dP37 25 40 25 41 38 38 38;dp48.5 22 51.5 22 51.5 36 48.5 36;cE37 64 13 10;ce50 70 9 6;dC28 44 2.4;dC31 52 2;dC24 56 1.8;eE38 49 6.5 5.5;fE38 49 2.3 4.8;cE36.5 47.5 1.3 1.3;hp46 62 54 62 50 66;fl50 66 50 70 1;dL22 62 32 64 1.2;dL22 68 32 67 1.2' },
+{ id: 'magpie', n: '台灣藍鵲', c: 'an', p: 'fff4dc 2f6fd6 1f2233 e2393b ffffff 8a5a36 6db45c ffd23f 7fb0f0',
+  s: 'ar0 0 100 100;fp0 66 100 54 100 60 0 72;ge12 63 9 4 25;ge88 52 9 4 -25;ge70 60 7 3.5 -35;bp38 58 48 62 16 98 6 94;ep6 94 16 98 14 102 2 100;ip44 60 52 64 28 100 18 100;ep18 100 28 100 26 104 16 104;bk36 54 50 38 70 38 78 48 66 62 46 64;ik48 46 64 40 72 50 60 58 48 56;cp62 38 76 36 70 46;ce71 32 11 10;dp80 29 93 33 80 36;hc73 29 2.8;cc73.6 29 1.3;dl56 62 54 68 2;dl63 62 63 68 2' },
+{ id: 'dolphin', n: '白海豚', c: 'an', p: 'cdeeff ffe08a f7c3c9 fde6e8 3fa3d8 8fd3f4 2b2b3a ffffff',
+  s: 'ar0 0 100 100;bc82 18 9;he18 20 11 5;he27 16 7 5;he62 12 8 3.5;cp44 33 52 20 58 30;ck14 72 26 46 48 30 70 28 86 38 90 44 82 46 66 42 48 50 30 70;dk34 62 48 48 66 44 80 45 68 48 50 54;cp58 44 66 54 56 50;cp6 68 18 72 10 82 2 76;gc80 36 1.6;ep0 72 10 68 20 72 30 68 40 72 50 68 60 72 70 68 80 72 90 68 100 72 100 100 0 100;fe20 82 10 2;fe62 88 12 2;fe86 80 8 2;fe40 94 10 2' },
+{ id: 'rabbit', n: '小白兔', c: 'an', p: 'ffe6f0 ffffff ffb3c7 d8d3e0 ff8c3a 5cb85c 3b2f45 a8d88a',
+  s: 'ar0 0 100 100;hp0 84 30 80 70 82 100 78 100 100 0 100;fs12 88 4 2 5 0;fs88 86 4 2 5 0;dE38 22 8 20 -8;bE38 22 7 19 -8;cE38 23 3.4 13 -8;be50 82 20 16;be50 50 22 19;cE38 57 4 2.6;gE41 47 2.6 3.4;bE40.3 45.8 0.9 0.9;cp47.5 53 52.5 53 50 56;gl50 56 50 59 0.8;fp44 70 46 62 50 67 54 62 56 70;ep42 70 58 70 50 96;bE41 74 5 4' },
+{ id: 'owl', n: '貓頭鷹', c: 'an', p: '2c3e6b fff3b0 a8744f e9c9a0 ffffff 2b1d14 f2a93b 6b4a32 5aa564 ffe27a',
+  s: 'ar0 0 100 100;bc78 20 12;js14 14 3 1.3 5 0;js30 8 2.5 1 5 0;js90 48 2.5 1 5 0;js10 46 2.4 1 5 0;cE28 62 8 18 15;cP28 32 32 18 42 30;ce50 58 24 27;de50 66 15 17;cp44 62 50 66 56 62 56 64.5 50 68.5 44 64.5;cp44 71 50 75 56 71 56 73.5 50 77.5 44 73.5;hp0 82 100 78 100 86 0 90;ie12 80 7 3 20;ie88 76 7 3 -20;eC40 46 9;fC40 47 4.6;eC38.6 45 1.6;gp47 52 53 52 50 59;gE43 86 4 3' },
+{ id: 'frog', n: '青蛙', c: 'an', p: '7fc8e8 4caf50 8bd65a e6f7b0 ffffff 22303a ff8fb8 ff9fb0 b8e6f6 ffe27a',
+  s: 'ar0 0 100 100;ie18 18 12 4;ie80 30 10 3;ie30 92 10 3;ba50 74 36 20 -60 240;cE30 74 9 5 20;ce50 62 22 16;de50 66 13 9;ce50 46 20 13;cC38 35 8;eC38 35 5.5;fC38 36 2.8;fl40 51 60 51 1;hE34 48 3 2;gs84 84 9 5 6 0;jc84 84 3' },
+{ id: 'butterfly', n: '紫斑蝶', c: 'an', p: 'eef7e4 4b2a73 8e6bd9 f2ecff 2a2333 ff8fb8 ffd65c 5aa64f 6fa8ff',
+  s: 'ar0 0 100 100;hl22 100 22 80 2;hl78 100 78 84 2;hE30 92 5 2 -30;fs22 78 9 4.5 6 0;gc22 78 3;fs78 82 8 4 5 0;gc78 82 3;bK50 44 30 16 14 22 18 44 46 50;cK47 42 31 21 20 26 24 41 44 46;iE32 32 6 4 -30;dC24 28 2.2;dC22 36 1.8;dC31 22 1.8;bK50 50 30 54 26 70 38 74 50 60;cK47 52 33 57 31 67 39 70 47 59;dC34 64 1.8;eo48 30 4 34 2;ec50 28 3.6;eL49 26 42 14 1;eC42 14 1.6' },
+{ id: 'deer', n: '梅花鹿', c: 'an', p: 'e6f4ff 9ed27a c9803e fff4e0 4a3426 e9d3a5 5d9b4f 8a5a36 f2c99a',
+  s: 'ar0 0 100 100;hr84 30 5 40;gc86 26 12;gc76 34 8;gc95 36 7;bp0 72 100 66 100 100 0 100;cr30 64 5 24;cr38 64 5 24;cr55 64 5 24;cr63 64 5 24;er30 86 5 3;er38 86 5 3;er55 86 5 3;er63 86 5 3;ee24 54 3.5 2.5 -30;ce47 60 24 12;ie47 67 17 4;cp58 56 66 30 76 32 72 58;fl70 22 64 6 1.6;fl66 12 60 10 1.4;fl76 22 80 6 1.6;fl78 12 84 10 1.4;ce70 21 2.6 6 -40;ce76 28 9 6 20;ee84 31.5 2.4 2;ec77 26 1.2;dc36 56 2;dc44 53 2;dc52 56 2;dc40 61 2;dc58 60 2;dc30 58 1.8;dc62 54 1.8' },
+{ id: 'dog', n: '小狗', c: 'an', p: 'fff2c9 f1d3a8 a86b3c ffffff 33282c ff8fa3 e5484d ffcf4a d9a66b',
+  s: 'ar0 0 100 100;dc12 14 3;dc86 20 2.5;dc90 76 3;be50 88 26 18;gr28 66 44 6;hc50 75 4;cE24 42 9 18 15;be50 44 26 24;ie38 40 8 9;de50 57 13 10;fe50 64 4 4.5;ee50 50 5.5 3.8;el50 53 50 59 1;eE40 40 3 3.6;dE39 38.6 1 1' },
+{ id: 'xlb', n: '小籠包', c: 'fd', p: 'ffeed8 d9a85b a8763a fffaf0 e8dccb ffffff 8b4a2b ffb36b c97b4f',
+  s: 'ar0 0 100 100;ir0 82 100 18;ce50 76 42 12;br8 58 84 18;ce50 58 42 12;be50 58 38 10;dc50 46 12;dc32 52 12;dc68 52 12;ec50 36 3;ec32 42 3;ec68 42 3;el44 40 48 37 0.8;el56 40 52 37 0.8;fe40 22 3 7 20;fe60 20 3 7 -20;fe50 14 2.6 6;gl62 96 98 62 3;gl70 99 99 70 3;he18 90 7 3.5' },
+{ id: 'mango', n: '芒果冰', c: 'fd', p: 'dff3ff ffffff 6ec1ff f4fbff ffb52e f08c1a ffe18a ffd15c 5cbf6e f6c7a8',
+  s: 'ar0 0 100 100;jr0 80 100 20;bo36 84 28 6 2;dk16 64 22 44 36 34 50 30 64 34 78 44 84 64;hk26 46 40 38 56 38 72 46 66 52 50 46 34 52;eo25 46 11 10 2;eo40 41 11 10 2;eo56 39 11 10 2;eo70 47 10 9 2;eo33 54 11 9 2;eo58 52 11 9 2;fr25 53 11 3;fr40 48 11 3;fr56 46 11 3;fr70 53 10 3;gc50 28 10;ie57 18 5 2.5 -30;bp14 62 86 62 74 86 26 86;cp15 64 85 64 83 68 17 68' },
+{ id: 'melon', n: '西瓜', c: 'fd', p: 'fff7d1 2f8f3a 8fd16a f2ffe0 ff4d5e 2b2b2b ffffff 1f6b2a ffb3c7',
+  s: 'ar0 0 100 100;ir0 72 100 28;gc12 86 3;gc30 94 3;gc88 92 3;be70 52 24 20;he70 52 4 20;he58 52 3 17;he82 52 3 17;ba40 34 48 30 150;ca40 34 45 30 150;da40 34 42 30 150;ea40 34 39 30 150;fe30 52 1.4 2.4 -20;fe40 56 1.4 2.4;fe50 52 1.4 2.4 20;fe34 62 1.4 2.4 -15;fe46 63 1.4 2.4 15;fe40 70 1.4 2.4' },
+{ id: 'scake', n: '草莓蛋糕', c: 'fd', p: 'fbe3ef ffffff ffe1a8 fffaf3 f0384f 4caf50 ffd1dc 7ec8ff ffcc33 e7b9cc',
+  s: 'ar0 0 100 100;jc12 16 4;jc88 24 3;je50 86 42 8;be50 84 40 7;ce50 80 34 6;cr16 54 68 26;dr16 66 68 5;gr16 71 68 2;dp16 54 84 54 84 60 79 60 76 65 72 60 61 60 57 66 53 60 42 60 38 65 34 60 24 60 21 64 16 60;de50 54 34 7;hr48 28 4 16;ie50 24 2.4 4.5;ee50 46 6.5 6;ee34 49 5.5 5;ee66 49 5.5 5;fe50 40.5 3.5 1.6;fe34 44.5 3 1.4;fe66 44.5 3 1.4' },
+{ id: 'icecream', n: '冰淇淋', c: 'fd', p: 'd8f3ec e9a95a c4813a fff4d6 ff9fbf 9fe2bf 7a4b35 e8293f 5ab4ff 4a8a3a',
+  s: 'ar0 0 100 100;dc14 20 3;ec86 30 3;fc12 70 3;ic88 76 3;bp33 56 67 56 50 97;cl38 60 56 82 1.4;cl46 58 60 72 1.4;cl62 60 44 82 1.4;cl54 58 40 72 1.4;fe36 52 15 12;ee64 52 15 12;dc50 36 15;gk37 32 44 23 56 23 63 32 60 37 54 33 50 38 46 33 40 37;jl50 13 56 5 1.4;hc50 17 5;il40 46 44 44 1.4;il58 44 62 47 1.4;il30 56 34 58 1.4;il66 58 70 55 1.4' },
+{ id: 'donut', n: '甜甜圈', c: 'fd', p: 'fff3e0 e3a15a ff8fc0 ffd84a 58b7ff ffffff c8e7ff ffc2dd',
+  s: 'ar0 0 100 100;ge50 62 46 32;be50 54 36 30;ck16 50 22 32 38 24 62 24 78 32 84 48 80 62 70 66 60 63 50 70 40 63 30 66 20 62;be50 50 12 9;ge50 50 8.5 6;fe36 33 8 3 -20;dl30 42 34 40 1.6;el42 30 46 32 1.6;dl58 30 62 33 1.6;el68 40 70 44 1.6;dl74 52 78 50 1.6;el26 54 28 58 1.6;dl38 62 42 60 1.6;el60 62 63 60 1.6' },
+{ id: 'pudding', n: '焦糖布丁', c: 'fd', p: 'e7f0ff ffffff ffd56b a8571f fffaf0 e5343f c9d6ee fff0b3 d0d4dc',
+  s: 'ar0 0 100 100;ge50 84 42 9;be50 82 40 8;ce50 80 24 5;cp26 80 74 80 66 40 34 40;de50 40 16 5;dp34 40 66 40 67 48 62 46 58 52 54 46 46 48 40 46 36 50 33.5 46;ek40 34 46 26 54 26 60 34 50 38;fc50 22 5;dl50 17 54 10 1;hp37 52 41 52 38 74 32 74;il76 96 96 68 3;ie96 64 5 3.5 -55' },
+{ id: 'train', n: '火車', c: 'vh', p: 'cfeeff ffffff ff8a3d 3b6ea5 333344 8b7d70 8fd16a 9ccf8f ffe066',
+  s: 'ar0 0 100 100;be20 20 10 5;be28 16 7 5;be76 24 9 4;hk-10 70 18 42 46 56 74 38 110 70;gr0 70 100 30;fr0 86 100 3;bo6 46 76 36 6;bp76 46 84 46 94 66 94 82 76 82;cr6 70 88 4;cr6 46 70 2;dr12 54 10 9;dr26 54 10 9;dr40 54 10 9;dr54 54 10 9;dr66 54 8 9;dp80 52 85 52 91 64 80 64;ic90 74 2.2;ec18 84 4.5;ec30 84 4.5;ec60 84 4.5;ec72 84 4.5' },
+{ id: 'hsr', n: '高鐵', c: 'vh', p: 'ffe3c4 f7f7fb ff7a2f 2e3e5c 9aa3b5 7a8396 ffb54d a6d785 33415c',
+  s: 'ar0 0 100 100;gc70 30 14;hr0 74 100 26;he20 74 30 6;er0 64 100 6;fr10 70 6 30;fr46 70 6 30;fr82 70 6 30;bp0 40 60 40 82 44 96 54 98 60 0 60;cp0 54 96.5 54 97.5 57 0 57;ip0 50 92 50 94 52 0 52;dr4 44 8 4;dr16 44 8 4;dr28 44 8 4;dr40 44 8 4;dr52 44 8 4;dp66 43 78 45 84 50 68 50' },
+{ id: 'bus', n: '公車', c: 'vh', p: 'd4f1ff 4cb860 bfe7ff 2d2d38 d0d4dc 7d7f8a ffffff 2f8f4a ffd35a ff6b6b',
+  s: 'ar0 0 100 100;ge18 18 10 5;ge80 22 8 4;fr0 80 100 20;gr6 91 14 2.5;gr40 91 14 2.5;gr74 91 14 2.5;bo8 36 84 46 6;hr8 36 84 7;co13 46 13 13 2;co29 46 13 13 2;co45 46 13 13 2;co61 46 13 13 2;co78 46 10 20 2;ir8 64 70 3;jr8 74 84 4;ie90 70 2 3;dc24 82 8;ec24 82 3.5;dc72 82 8;ec72 82 3.5' },
+{ id: 'bike', n: '腳踏車', c: 'vh', p: 'e9f7ff 9ad776 333344 ff5a5f ffd35a 3b2a3a e8d2a6 ff8fb8',
+  s: 'ar0 0 100 100;be14 16 10 5;bp0 62 100 56 100 100 0 100;gp0 86 100 80 100 92 0 96;cc26 70 15;ac26 70 12;cc74 70 15;ac74 70 12;cl26 58 26 82 0.8;cl14 70 38 70 0.8;cl74 58 74 82 0.8;cl62 70 86 70 0.8;dl26 70 44 70 3;dl26 70 40 46 3;dl40 46 44 70 3;dl44 70 64 46 3;dl40 46 64 46 3;dl64 46 74 70 3;dc26 70 3;dc74 70 3;fo33 40 13 4 2;fl62 46 60 36 3;fl57 36 66 36 3;eo64 24 15 11 2;hc68 22 3;hc75 21 3' },
+{ id: 'balloon', n: '熱氣球', c: 'vh', p: 'bfe3ff ff5a5f ffd84a 4f8ff7 b07a45 6b4a32 ffffff 7cc48a a9d6b6 5aa64f',
+  s: 'ar0 0 100 100;ge16 20 10 4;ge24 17 6 4;ge86 50 8 3;ip0 80 20 62 40 72 60 58 80 66 100 58 100 100 0 100;hp0 88 30 76 60 86 80 78 100 86 100 100 0 100;be44 36 24 26;ce44 36 15 26;be44 36 6 26;dp32 58 56 58 51 66 37 66;fl38 66 40 74 0.8;fl50 66 48 74 0.8;eo38 72 12 9 2;de80 26 10 11;ce80 26 4 11;dp75 35 85 35 83 39 77 39;fl77 39 78 42 0.6;fl83 39 82 42 0.6;eo76 42 8 5 1' },
+{ id: 'sail', n: '帆船', c: 'vh', p: 'cfeeff ffd75e ffffff ff6b6b 3a6fd8 2f9bd6 8fd3f4 7a4a2a f4f4f4 ffd84a',
+  s: 'ar0 0 100 100;bc82 18 9;ie18 26 8 3;ie28 24 5 3;hr49 12 2.4 62;cp52 14 52 70 84 70;dp52 50 72.6 50 77.1 58 52 58;cp47 18 47 66 18 66;dp47 50 27.7 50 22.8 58 47 58;dp51.4 12 51.4 5 59 8.5;ep12 70 90 70 82 84 20 84;jr16 72 70 3;fp0 80 10 77 20 80 30 77 40 80 50 77 60 80 70 77 80 80 90 77 100 80 100 100 0 100;ge30 88 9 1.8;ge70 94 9 1.8;ge50 84 6 1.5' },
+{ id: 'plane', n: '飛機', c: 'vh', p: '9fd8ff ffffff ff6b6b 4a6fa5 f4fbff d7dde8 9aa3b5 6cc070 3f9bd6',
+  s: 'ar0 0 100 100;ip0 84 100 84 100 100 0 100;hk20 92 30 86 44 88 46 94 30 96;hk70 88 80 86 88 90 80 94 70 92;ee20 22 12 5;ee30 18 8 5;ee80 70 10 4;ee88 67 6 4;fp38 42 54 42 44 26 36 26;cp8 42 18 42 12 22 4 22;bo8 42 78 15 7;be84 49.5 10 7.4;dp86 45 92 46.5 93 50 86 50;dc30 48 2;dc38 48 2;dc46 48 2;dc54 48 2;dc62 48 2;dc70 48 2;cr10 52 72 2.5;fp4 52 20 52 12 60 0 60;fp36 54 58 54 46 78 30 78;go40 66 12 6 3' },
+{ id: 'hongbao', n: '紅包', c: 'fs', p: 'fff1d0 e5343a b4232b f6c544 ff9fbd ffe066 7a4a32 d9a33a',
+  s: 'ar0 0 100 100;gl0 22 42 6 2.4;gl20 15 28 26 1.8;es12 16 7 4.5 5 0;fc12 16 2;es34 8 6 4 5 18;fc34 8 1.8;es28 28 6 4 5 36;fc28 28 1.8;cp58 28 90 36 80 86 48 78;dp60 34 86 40 84 46 58 40;bo20 34 42 58 3;cp20 34 62 34 41 52;dc41 52 6.5;hc41 52 2.5;dr24 84 34 2;dc78 86 9;hr75 83 6 6;dc60 92 7;hr58 90 4 4' },
+{ id: 'firecracker', n: '鞭炮', c: 'fs', p: 'fff3cf e8343a f6c544 7a4a32 ffd84a ff8a3d b4232b ffe9b0',
+  s: 'ar0 0 100 100;hc14 20 9;hc86 30 8;hc12 74 7;dr49 4 2 80;gp50 4 58 12 50 20 42 12;gp45 20 55 20 53 30 47 30;bo28 30 20 8 2;bo52 36 20 8 2;bo28 44 20 8 2;bo52 50 20 8 2;bo28 58 20 8 2;bo52 64 20 8 2;bo28 72 20 8 2;cr28 33 20 2;cr52 39 20 2;cr28 47 20 2;cr52 53 20 2;cr28 61 20 2;cr52 67 20 2;cr28 75 20 2;es50 88 13 5 8 0;fs50 88 7 3 8 22;es18 86 5 2 4 0;es82 84 5 2 4 0' },
+{ id: 'mooncake', n: '月餅', c: 'fs', p: '2e2a5a fff1b0 ffffff e0a050 c47f32 ffe9a8 c9e36b 7fc8c2 8a5a44 5aa64f',
+  s: 'ar0 0 100 100;bc76 22 14;fs14 16 2.4 1 5 0;fs30 30 2 0.8 5 0;fs52 12 2 0.8 5 0;ir0 68 100 32;ce46 80 36 9;ds46 62 23 21 18 0;ec46 62 15;ds46 62 10 5.5 8 0;ec46 62 3;ge84 72 12 11;je80 61 4 2 -30;ho2 56 18 16 4;hr6 58 10 2' },
+{ id: 'moonrabbit', n: '中秋賞月', c: 'fs', p: '1f2a5c fff0a6 f2d77a 9aa8d9 ffffff ffb3c7 2e4d6b 3f6e5a ffe27a ff6b5a',
+  s: 'ar0 0 100 100;is10 12 3 1.2 5 0;is24 26 2.4 1 5 0;is90 12 2.6 1 5 0;is8 46 2.4 1 5 0;bc58 38 30;cc46 28 5;cc68 48 4;cc62 24 3;cc52 52 3;de18 54 15 4;de88 64 12 4;gk-10 104 -10 84 30 74 70 80 110 90 110 104;hp0 92 40 86 100 94 100 100 0 100;ee48 57 2.6 8 -10;ee55 57 2.6 8 15;fe48 57 1.2 5.5 -10;fe55 57 1.2 5.5 15;ee44 76 10 9;ec52 66 7;ec34 78 3.5;gc55 64.5 1.1;fc56 68.5 1.4;bl61.5 66 61.5 71 0.8;jo58 70 7 8 2' },
+{ id: 'dragonboat', n: '龍舟', c: 'fs', p: 'cfefff 3fa3d8 e8483b f6c544 3bb273 ffd29e 4f6fd8 8a5a36 ffffff b4232b',
+  s: 'ar0 0 100 100;ie20 20 10 4;ie28 16 6 4;ie78 26 8 3;hl28 50 18 80 1.6;hl42 50 32 80 1.6;hl56 50 46 80 1.6;hl70 50 60 80 1.6;fc26 42 3.6;fc40 42 3.6;fc54 42 3.6;fc68 42 3.6;go22.5 46 7 12 2;go36.5 46 7 12 2;go50.5 46 7 12 2;go64.5 46 7 12 2;cp6 58 88 58 82 72 14 72;dp8 60 86 60 84.6 63 9.4 63;ep84 60 86 44 94 36 99 42 94 46 92 58;cp94 36 92 30 98 34;dc94 40 1.4;ep8 58 2 42 8 46 12 58;jc14 52 5;dc14 52 2;bp0 68 100 68 100 100 0 100;ie20 80 9 2;ie60 86 10 2;ie86 78 7 2' },
+{ id: 'zongzi', n: '粽子', c: 'fs', p: 'f2f8de 4caf50 8fd16a c48a4a e8d4b0 b8d68a 2e7d32',
+  s: 'ar0 0 100 100;fE16 22 14 4 -30;fE20 34 12 3.5 -10;ee50 86 46 10;bp4 86 34 86 19 58;cp19 58 34 86 26 86;bp66 86 96 86 81 58;cp81 58 96 86 88 86;bp28 78 72 78 50 34;cp50 34 72 78 60 78;gl50 34 50 78 0.7;dl36 64 64 64 2.2;dl30 74 70 74 2.2;dl10 76 28 76 1.6;dl72 76 90 76 1.6;dl50 34 56 20 1.4;dc57 19 2.4' },
+{ id: 'skylantern', n: '平溪天燈', c: 'fs', p: '1b2350 ffd36b ff7a4d ff9fbd fff3c2 24395f ffe9a8 3a3f7a ffb347',
+  s: 'ar0 0 100 100;he50 100 80 34;gs12 10 2.4 1 5 0;gs40 6 2 0.8 5 0;gs90 30 2.4 1 5 0;gs8 44 2 0.8 5 0;cp62 12 78 12 75 34 65 34;ep67 34 73 34 72 37 68 37;bp26 28 48 28 45 56 29 56;ep33 56 41 56 40 60 34 60;dp12 56 22 56 20 70 14 70;bp76 48 86 48 84 62 78 62;dp52 62 58 62 57 70 53 70;fp0 80 30 72 60 78 100 70 100 100 0 100;ic20 88 1.6;ic30 86 1.6;ic70 84 1.6;ic80 90 1.6;ic56 90 1.6' }
+];
+const TUT = { id: 'tut', n: '練習：愛心', c: 'tw', p: 'ff5a7a fff3f6', s: 'br0 0 100 100;av50 50 40' };
+</script>
+<script>
+(function () {
+'use strict';
+const SFX = KG.sfx, MUS = KG.music, ST = KG.store;
+const $ = (s) => document.querySelector(s);
+const TAU = Math.PI * 2;
+const SET = Object.assign({ kids: false, prevent: false, sfx: true, style: 'p', size: 24, tut: 0 }, ST.get('cbn:set', {}));
+function saveSet() { ST.set('cbn:set', SET); }
+const PBYID = {}; PICS.forEach((p, i) => { p.ix = i; PBYID[p.id] = p; });
+PBYID.tut = TUT;
+
+/* ===================== 圖形 ===================== */
+function chaikin(pts, it) {
+  for (let k = 0; k < it; k++) {
+    const o = [], n = pts.length / 2;
+    for (let i = 0; i < n; i++) {
+      const x0 = pts[i * 2], y0 = pts[i * 2 + 1], j = (i + 1) % n, x1 = pts[j * 2], y1 = pts[j * 2 + 1];
+      o.push(x0 * 0.75 + x1 * 0.25, y0 * 0.75 + y1 * 0.25, x0 * 0.25 + x1 * 0.75, y0 * 0.25 + y1 * 0.75);
+    }
+    pts = o;
+  }
+  return pts;
+}
+function arcPts(o, cx, cy, rx, ry, a0, a1) {
+  const n = Math.max(3, Math.ceil(Math.abs(a1 - a0) / 0.12));
+  for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; o.push(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry); }
+}
+function toPts(ty, v) {
+  const D = Math.PI / 180, o = [];
+  if (ty === 'p') return v.slice();
+  if (ty === 'k') return chaikin(v, 3);
+  if (ty === 'o') {
+    const [x, y, w, h] = v, r = Math.min(v[4] || 0, w / 2, h / 2);
+    arcPts(o, x + w - r, y + r, r, r, -Math.PI / 2, 0); arcPts(o, x + w - r, y + h - r, r, r, 0, Math.PI / 2);
+    arcPts(o, x + r, y + h - r, r, r, Math.PI / 2, Math.PI); arcPts(o, x + r, y + r, r, r, Math.PI, Math.PI * 1.5);
+    return o;
+  }
+  if (ty === 'l') {
+    const [x1, y1, x2, y2, w] = v, a = Math.atan2(y2 - y1, x2 - x1), r = w / 2;
+    arcPts(o, x2, y2, r, r, a - Math.PI / 2, a + Math.PI / 2); arcPts(o, x1, y1, r, r, a + Math.PI / 2, a + Math.PI * 1.5);
+    return o;
+  }
+  if (ty === 'a') {
+    const six = v.length >= 6, cx = v[0], cy = v[1], rx = v[2], ry = six ? v[3] : v[2], a0 = v[six ? 4 : 3] * D, a1 = v[six ? 5 : 4] * D;
+    o.push(cx, cy); arcPts(o, cx, cy, rx, ry, a0, a1); return o;
+  }
+  if (ty === 's') {
+    const [cx, cy, R, r, n] = v, rot = (v[5] || 0) * D;
+    for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + rot + i * Math.PI / n, rr = i % 2 ? r : R; o.push(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+    return o;
+  }
+  if (ty === 'v') {
+    const [cx, cy, sz] = v, k = sz / 16;
+    for (let i = 0; i < 64; i++) {
+      const t = i / 64 * TAU, s3 = Math.sin(t);
+      o.push(cx + 16 * s3 * s3 * s3 * k, cy - 3 * k - (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * k);
+    }
+    return o;
+  }
+  return [0, 0, 0, 0, 0, 0];
+}
+function mirror(ty, v) {
+  const m = v.slice();
+  if (ty === 'c') m[0] = 100 - v[0];
+  else if (ty === 'e') { m[0] = 100 - v[0]; m[4] = -(v[4] || 0); }
+  else if (ty === 'r' || ty === 'o') m[0] = 100 - v[0] - v[2];
+  else if (ty === 'p' || ty === 'k') for (let i = 0; i < m.length; i += 2) m[i] = 100 - v[i];
+  else if (ty === 'l') { m[0] = 100 - v[0]; m[2] = 100 - v[2]; }
+  else if (ty === 'a') { m[0] = 100 - v[0]; const six = v.length >= 6, i0 = six ? 4 : 3; m[i0] = 180 - v[i0 + 1]; m[i0 + 1] = 180 - v[i0]; }
+  else if (ty === 's') { m[0] = 100 - v[0]; m[5] = -(v[5] || 0); }
+  else if (ty === 'v') m[0] = 100 - v[0];
+  return m;
+}
+function mkShape(ty, v, col) {
+  const s = { col: col, t: 'p', path: null };
+  if (ty === 'c' || ty === 'e') {
+    s.t = 'e'; s.cx = v[0]; s.cy = v[1]; s.rx = v[2]; s.ry = ty === 'c' ? v[2] : v[3]; s.rot = ty === 'e' ? (v[4] || 0) * Math.PI / 180 : 0;
+    s.co = Math.cos(s.rot); s.si = Math.sin(s.rot);
+    const hx = Math.sqrt(s.rx * s.rx * s.co * s.co + s.ry * s.ry * s.si * s.si), hy = Math.sqrt(s.rx * s.rx * s.si * s.si + s.ry * s.ry * s.co * s.co);
+    s.b = [s.cx - hx, s.cy - hy, s.cx + hx, s.cy + hy];
+  } else if (ty === 'r') {
+    s.t = 'r'; s.b = [v[0], v[1], v[0] + v[2], v[1] + v[3]];
+  } else {
+    s.pts = toPts(ty, v);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let i = 0; i < s.pts.length; i += 2) { const x = s.pts[i], y = s.pts[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    s.b = [x0, y0, x1, y1];
+  }
+  return s;
+}
+function hit(s, x, y) {
+  const b = s.b;
+  if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) return false;
+  if (s.t === 'r') return true;
+  if (s.t === 'e') {
+    const dx = x - s.cx, dy = y - s.cy, u = (dx * s.co + dy * s.si) / s.rx, w = (-dx * s.si + dy * s.co) / s.ry;
+    return u * u + w * w <= 1;
+  }
+  const p = s.pts, n = p.length; let inside = false;
+  for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+    const yi = p[i + 1], yj = p[j + 1];
+    if ((yi > y) !== (yj > y) && x < (p[j] - p[i]) * (y - yi) / (yj - yi) + p[i]) inside = !inside;
+  }
+  return inside;
+}
+function pathOf(s) {
+  if (s.path) return s.path;
+  const p = new Path2D();
+  if (s.t === 'e') p.ellipse(s.cx, s.cy, s.rx, s.ry, s.rot, 0, TAU);
+  else if (s.t === 'r') p.rect(s.b[0], s.b[1], s.b[2] - s.b[0], s.b[3] - s.b[1]);
+  else { const q = s.pts; p.moveTo(q[0], q[1]); for (let i = 2; i < q.length; i += 2) p.lineTo(q[i], q[i + 1]); p.closePath(); }
+  return (s.path = p);
+}
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+function lum(c) { return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255; }
+function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t | 0, a[1] + (b[1] - a[1]) * t | 0, a[2] + (b[2] - a[2]) * t | 0]; }
+function css(c, a) { return a == null ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
+const WHITE = [255, 255, 255];
+function shapesOf(pic) {
+  if (pic._sh) return pic._sh;
+  pic._pal = pic.p.split(' ').map((h) => '#' + h);
+  pic._rgb = pic._pal.map(hexRgb);
+  const out = [];
+  pic.s.split(';').forEach((tok) => {
+    const m = /^([a-l])([a-zA-Z])(.*)$/.exec(tok.trim());
+    if (!m) return;
+    const col = m[1].charCodeAt(0) - 97, T = m[2], ty = T.toLowerCase(), v = m[3].trim().split(/[\s,]+/).map(Number);
+    out.push(mkShape(ty, v, col));
+    if (T !== ty) out.push(mkShape(ty, mirror(ty, v), col));
+  });
+  return (pic._sh = out);
+}
+function rasterTop(sh, R) {
+  const top = new Int16Array(R * R).fill(-1), c = 100 / R;
+  for (let k = 0; k < sh.length; k++) {
+    const s = sh[k], b = s.b;
+    const i0 = Math.max(0, Math.ceil(b[0] / c - 0.5)), i1 = Math.min(R - 1, Math.floor(b[2] / c - 0.5));
+    const j0 = Math.max(0, Math.ceil(b[1] / c - 0.5)), j1 = Math.min(R - 1, Math.floor(b[3] / c - 0.5));
+    for (let j = j0; j <= j1; j++) { const y = (j + 0.5) * c; for (let i = i0; i <= i1; i++) if (hit(s, (i + 0.5) * c, y)) top[j * R + i] = k; }
+  }
+  return top;
+}
+function topAt(sh, x, y) { for (let k = sh.length - 1; k >= 0; k--) if (hit(sh[k], x, y)) return k; return 0; }
+
+/* ===================== 模型（像素格／大色塊） ===================== */
+const MODELS = {};
+function variantOf() { return SET.style === 'r' ? (SET.kids ? 'rk' : 'r') : 'p' + (SET.kids ? 16 : SET.size); }
+function getModel(pic, vr) {
+  const key = pic.id + ':' + vr;
+  if (MODELS[key]) return MODELS[key];
+  const sh = shapesOf(pic);
+  let m;
+  if (vr[0] === 'p') {
+    const N = pic.id === 'tut' ? 10 : +vr.slice(1), top = rasterTop(sh, N), tgt = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++) tgt[i] = sh[top[i] < 0 ? 0 : top[i]].col;
+    m = { kind: 'p', N: N, M: N * N, tgt: tgt, pre: null };
+  } else {
+    const R = 100, top = rasterTop(sh, R), RR = R * R, unit = 100 / R;
+    const area = new Int32Array(sh.length);
+    for (let i = 0; i < RR; i++) if (top[i] >= 0) area[top[i]]++;
+    const rid = new Int16Array(sh.length).fill(-1), regs = [];
+    for (let k = 0; k < sh.length; k++) if (area[k] > 0) { rid[k] = regs.length; regs.push({ k: k, col: sh[k].col, area: area[k] * unit * unit, labels: [], maxR: 0 }); }
+    // 每一格到邊界的距離（用來放數字）
+    const D = new Float32Array(RR);
+    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
+      const p = j * R + i, t = top[p];
+      D[p] = (i === 0 || j === 0 || i === R - 1 || j === R - 1 || top[p - 1] !== t || top[p + 1] !== t || top[p - R] !== t || top[p + R] !== t) ? 1 : 1e9;
+    }
+    const S2 = 1.4142;
+    for (let j = 1; j < R; j++) for (let i = 1; i < R - 1; i++) {
+      const p = j * R + i, t = top[p]; let d = D[p];
+      if (top[p - 1] === t && D[p - 1] + 1 < d) d = D[p - 1] + 1;
+      if (top[p - R] === t && D[p - R] + 1 < d) d = D[p - R] + 1;
+      if (top[p - R - 1] === t && D[p - R - 1] + S2 < d) d = D[p - R - 1] + S2;
+      if (top[p - R + 1] === t && D[p - R + 1] + S2 < d) d = D[p - R + 1] + S2;
+      D[p] = d;
+    }
+    for (let j = R - 2; j >= 0; j--) for (let i = R - 2; i >= 1; i--) {
+      const p = j * R + i, t = top[p]; let d = D[p];
+      if (top[p + 1] === t && D[p + 1] + 1 < d) d = D[p + 1] + 1;
+      if (top[p + R] === t && D[p + R] + 1 < d) d = D[p + R] + 1;
+      if (top[p + R + 1] === t && D[p + R + 1] + S2 < d) d = D[p + R + 1] + S2;
+      if (top[p + R - 1] === t && D[p + R - 1] + S2 < d) d = D[p + R - 1] + S2;
+      D[p] = d;
+    }
+    // 連在一起的區塊各放一個數字
+    const seen = new Uint8Array(RR), q = new Int32Array(RR);
+    for (let s0 = 0; s0 < RR; s0++) {
+      if (seen[s0] || top[s0] < 0) continue;
+      const t = top[s0]; let qh = 0, qt = 0, best = s0, n = 0; q[qt++] = s0; seen[s0] = 1;
+      while (qh < qt) {
+        const p = q[qh++]; n++;
+        if (D[p] > D[best]) best = p;
+        const i = p % R;
+        if (i > 0 && !seen[p - 1] && top[p - 1] === t) { seen[p - 1] = 1; q[qt++] = p - 1; }
+        if (i < R - 1 && !seen[p + 1] && top[p + 1] === t) { seen[p + 1] = 1; q[qt++] = p + 1; }
+        if (p >= R && !seen[p - R] && top[p - R] === t) { seen[p - R] = 1; q[qt++] = p - R; }
+        if (p < RR - R && !seen[p + R] && top[p + R] === t) { seen[p + R] = 1; q[qt++] = p + R; }
+      }
+      const rg = regs[rid[t]], r = D[best] * unit;
+      rg.labels.push({ x: (best % R + 0.5) * unit, y: ((best / R | 0) + 0.5) * unit, r: r, n: n });
+      if (r > rg.maxR) rg.maxR = r;
+    }
+    const minA = SET.kids || vr === 'rk' ? 70 : 20, minR = vr === 'rk' ? 2.8 : 1.4;
+    const pre = new Uint8Array(regs.length), tgt = new Uint8Array(regs.length);
+    regs.forEach((rg, i) => {
+      tgt[i] = rg.col;
+      if (pic.id !== 'tut' && (rg.area < minA || rg.maxR < minR)) pre[i] = 1;
+      rg.labels.sort((a, b) => b.r - a.r);
+      rg.labels = rg.labels.filter((l, ix) => ix === 0 || l.r >= 1.6);
+      rg.cx = rg.labels[0].x; rg.cy = rg.labels[0].y;
+    });
+    m = { kind: 'r', regs: regs, rid: rid, M: regs.length, tgt: tgt, pre: pre };
+  }
+  m.pic = pic; m.sh = sh; m.vr = vr; m.rgb = pic._rgb; m.pal = pic._pal;
+  const used = new Set();
+  for (let i = 0; i < m.M; i++) if (!m.pre || !m.pre[i]) used.add(m.tgt[i]);
+  m.cols = Array.from(used).sort((a, b) => a - b);
+  m.num = {}; m.cols.forEach((c, k) => { m.num[c] = k + 1; });
+  m.total = 0; m.colTotal = {};
+  for (let i = 0; i < m.M; i++) if (!m.pre || !m.pre[i]) { m.total++; m.colTotal[m.tgt[i]] = (m.colTotal[m.tgt[i]] || 0) + 1; }
+  return (MODELS[key] = m);
+}
+
+/* ===================== 存檔 ===================== */
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+function enc2(n) { return B64[n >> 6] + B64[n & 63]; }
+function dec2(s, i) { return B64.indexOf(s[i]) * 64 + B64.indexOf(s[i + 1]); }
+function saveKey(pid, vr) { return 'cbn:s:' + pid + ':' + vr; }
+function loadSave(pid, vr) { return ST.get(saveKey(pid, vr), null); }
+const PROG = ST.get('cbn:prog', {});
+const DONE = ST.get('cbn:done', {});
+function bucketCount() { return ST.get('cbn:bucket', 0); }
+function bucketUnlocked() { return ST.get('cbn:bkOn', false); }
+function today() { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function dailyPic() { let h = 7; const s = today(); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return PICS[h % PICS.length]; }
+
+/* ===================== 音樂 ===================== */
+// 自己的樂器：尼龍弦吉他、揚琴
+MUS.INST.nylon = function (f, t, d, v, out) {
+  const A = out.context, g = A.createGain(), end = t + Math.min(1.6, 0.6 + d);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 0.2, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, end);
+  const lp = A.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.8;
+  lp.frequency.setValueAtTime(Math.min(5000, f * 7), t); lp.frequency.exponentialRampToValueAtTime(Math.max(260, f * 1.6), t + 0.45);
+  lp.connect(g); g.connect(out);
+  const o1 = A.createOscillator(); o1.type = 'triangle'; o1.frequency.value = f; o1.connect(lp);
+  const o2 = A.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = f * 1.002; const g2 = A.createGain(); g2.gain.value = 0.28; o2.connect(g2); g2.connect(lp);
+  o1.start(t); o2.start(t); o1.stop(end + 0.02); o2.stop(end + 0.02);
+};
+MUS.INST.yangqin = function (f, t, d, v, out) {
+  const A = out.context, g = A.createGain(), end = t + Math.max(0.5, d + 0.35);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 0.21, t + 0.003);
+  g.gain.exponentialRampToValueAtTime(v * 0.075, t + 0.25); g.gain.setValueAtTime(v * 0.075, Math.max(t + 0.25, t + d)); g.gain.exponentialRampToValueAtTime(0.0001, end);
+  const tr = A.createGain(); tr.gain.value = 1; tr.connect(g);
+  if (d > 0.3) { // 長音：揚琴的輪竹（快速反覆）
+    const l = A.createOscillator(), lg = A.createGain(); l.type = 'square'; l.frequency.value = 12; lg.gain.value = 0.45;
+    l.connect(lg); lg.connect(tr.gain); l.start(t + 0.12); l.stop(end);
+  }
+  const pn = A.createStereoPanner ? A.createStereoPanner() : null;
+  if (pn) { pn.pan.value = 0.12; g.connect(pn); pn.connect(out); } else g.connect(out);
+  [[1, 'sine', 1], [1.004, 'sine', 0.7], [2, 'triangle', 0.25], [3.01, 'sine', 0.1]].forEach((h) => {
+    const o = A.createOscillator(), gg = A.createGain(); o.type = h[1]; o.frequency.value = f * h[0]; gg.gain.value = h[2];
+    o.connect(gg); gg.connect(tr); o.start(t); o.stop(end + 0.02);
+  });
+};
+const NN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function chordPc(ch) { const m = /^([A-G])([#b]?)(.*)$/.exec(ch); return { pc: (PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12) % 12, q: m[3] }; }
+const QIV = { '': [0, 4, 7], m: [0, 3, 7], m7: [0, 3, 7, 10], sus4: [0, 5, 7], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11] };
+function travis(chords) {
+  return chords.map((ch) => {
+    const c = chordPc(ch), iv = QIV[c.q] || QIV[''], b1 = 48 + c.pc, b2 = b1 + iv[2] - (b1 + iv[2] > 57 ? 12 : 0);
+    const t1 = 60 + c.pc + iv[1], t2 = 60 + c.pc + iv[2], t3 = 60 + c.pc + 12;
+    const nm = (m) => NN[m % 12] + (Math.floor(m / 12) - 1);
+    return [nm(b1) + '+' + nm(t3), nm(t1), nm(b2), nm(t2), nm(b1), nm(t1) + '+' + nm(t3), nm(b2), nm(t2)].join(' ');
+  });
+}
+const T_CH = ['D', 'A', 'Bm', 'G', 'Em7', 'D', 'G', 'Asus4'];
+const SONG_TITLE = {
+  bpm: 78, steps: 16, swing: 0.06, chords: T_CH,
+  tracks: [
+    { inst: 'nylon', seq: travis(T_CH), vol: 0.85 },
+    { inst: 'flute', vol: 0.85, seq: [
+      'A4 - D5 - E5 F#5 - .', 'E5 - C#5 - A4 - - .', 'B4 - D5 - F#5 - E5 D5', 'D5 - - B4 G4 - - .',
+      'G4 - B4 - E5 - D5 .', 'F#5 - A5 - F#5 E5 D5 .', 'B4 - D5 - G5 - F#5 E5', 'D5 - - - E5 - - .'] },
+    { inst: 'pad', chord: 'hold', vol: 0.4 },
+    { inst: 'sub', chord: 'R.......5.......', vol: 0.55 }
+  ]
+};
+const P_CH = ['F', 'C', 'Dm', 'Bb', 'F', 'Am', 'Bb', 'C', 'Dm', 'Bb', 'F', 'C', 'Bb', 'Am', 'Gm7', 'C'];
+const P_MEL = [
+  'C5 - A4 - C5 D5 C5 .', 'G4 - - . E4 G4 C5 .', 'D5 - F5 - D5 C5 A4 .', 'Bb4 - D5 - - . C5 Bb4',
+  'A4 - C5 - F5 - E5 .', 'E5 - C5 - A4 - G4 .', 'F4 - G4 - Bb4 - D5 .', 'C5 - - - - . . .',
+  'F5 - E5 D5 - . A4 .', 'D5 - - C5 Bb4 - . .', 'A4 - C5 - F5 - G5 .', 'E5 - - D5 C5 - . .',
+  'D5 - F5 - D5 - C5 .', 'C5 - E5 - A4 - - .', 'Bb4 - D5 - F5 - E5 .', 'C5 - - - G4 - - .'];
+const P_BELL = ['F5 . . . . . . .', '. . . . E5 . . .', 'D5 . . . . . . .', '. . . . . . D5 .', 'F5 . . . . . . .', '. . . . E5 . . .', 'D5 . . . . . . .', '. . . . . . E5 .',
+  'F5 . . . . . . .', '. . . . D5 . . .', 'C5 . . . . . . .', '. . . . E5 . . .', 'F5 . . . . . . .', '. . . . E5 . . .', 'D5 . . . . . . .', '. . . . . . E5 .'];
+const FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+function trChord(ch, n) { const c = chordPc(ch); return FLAT[(c.pc + n + 12) % 12] + c.q; }
+const CATMUS = {
+  tw: { lead: 'yangqin', tr: 0, bpm: 88, sw: 0, lv: 1.6, pad: 1.3 },
+  an: { lead: 'marimba', tr: 2, bpm: 92, sw: 0.1, lv: 0.95 },
+  fd: { lead: 'flute', tr: -2, bpm: 84, sw: 0.04, lv: 0.75, pad: 1.3, extra: { inst: 'bell', seq: P_MEL, transpose: -2, vol: 1.1 } },
+  vh: { lead: 'kalimba', tr: 4, bpm: 94, sw: 0, lv: 1.1, extra: { inst: 'shaker', pat: 'x.o.x.o.x.o.x.oo', vol: 0.45 } },
+  fs: { lead: 'strings', tr: 0, bpm: 86, sw: 0, lv: 1.7, pad: 1.3, extra: { inst: 'tom', pat: 'x.......x.x.....', vol: 0.32, pitch: 140 } }
+};
+const SONGS = {};
+function playSong(cat) {
+  if (SONGS[cat]) return SONGS[cat];
+  const c = CATMUS[cat] || CATMUS.tw;
+  const tr = [
+    { inst: c.lead, seq: P_MEL, vol: c.lv * 1.2, transpose: c.tr },
+    { inst: 'nylon', chord: '..3...5...3...5.', oct: 4, vol: 0.5 * (c.pad || 1) },
+    { inst: 'nylon', chord: '..5...8...5...8.', oct: 4, vol: 0.4 * (c.pad || 1) },
+    { inst: 'sub', chord: 'R.......5...R...', vol: 0.55 * (c.pad || 1) },
+    { inst: 'rim', pat: '....o.......o...', vol: 0.5 },
+    { inst: 'shaker', pat: '..o...o...o...o.', vol: 0.4 },
+    { inst: 'kalimba', arp: 'updown', rate: 4, oct: 5, span: 1, vol: 0.4, layer: 'p1' },
+    { inst: 'strings', chord: 'hold', oct: 4, vol: 0.38, layer: 'p2' },
+    { inst: 'kick', pat: 'o.......o.......', vol: 0.55, layer: 'p3' },
+    { inst: 'clap', pat: '....o.......o...', vol: 0.35, layer: 'p3' },
+    { inst: 'bell', seq: P_BELL, vol: 0.4, transpose: c.tr, layer: 'p3' }
+  ];
+  if (c.extra) tr.push(c.extra);
+  return (SONGS[cat] = { bpm: c.bpm, steps: 16, swing: c.sw, chords: P_CH.map((x) => trChord(x, c.tr)), tracks: tr, layers: { p1: false, p2: false, p3: false } });
+}
+MUS.setVolume(0.6);
+const PENTA = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2, 3, 10 / 3, 15 / 4, 4];
+const PNOTES = ['C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6', 'E6', 'G6', 'A6', 'C7', 'D7'];
+SFX.define('brush', (p, s) => { s.tone(523 * p, 0.07, { type: 'triangle', vol: 0.09 }); s.noise(0.04, { vol: 0.05, freq: 3400, q: 1.6 }); });
+SFX.define('paint', (p, s) => {
+  s.noise(0.22, { vol: 0.14, freq: 600 * p, sweep: 2400 * p, q: 1.3 });
+  s.tone(392 * p, 0.14, { vol: 0.13, slide: 784 * p }); s.tone(1046 * p, 0.12, { vol: 0.05, delay: 0.06 });
+});
+SFX.define('boop', (p, s) => { s.tone(300 * p, 0.13, { vol: 0.12, slide: 240 * p }); s.tone(230 * p, 0.17, { vol: 0.09, delay: 0.09, slide: 190 * p }); });
+SFX.define('pick', (p, s) => { s.tone(440 * p, 0.1, { vol: 0.2, slide: 880 * p }); s.noise(0.03, { vol: 0.08, freq: 2600 * p, q: 2 }); });
+SFX.define('flood', (p, s) => { s.noise(0.5, { vol: 0.16, freq: 400 * p, sweep: 1800 * p, q: 0.9 }); s.tone(330 * p, 0.4, { vol: 0.12, slide: 660 * p }); });
+let sfxN = 0; const lastS = {};
+function sfx(name, o) {
+  if (!SET.sfx) return;
+  const now = performance.now();
+  if (now - (lastS[name] || 0) < 40) return;
+  lastS[name] = now; o = o || {};
+  const r = o.rp == null ? 0.04 : o.rp;
+  SFX.play(name, { vol: o.vol, pan: o.pan, pitch: (o.pitch || 1) * (1 + (Math.random() * 2 - 1) * r) });
+  sfxN++;
+}
+function panOf(x) { return Math.max(-0.7, Math.min(0.7, (x / innerWidth) * 1.4 - 0.7)); }
+let brushLoop = null;
+function brushSound(on, x) {
+  if (!brushLoop) brushLoop = SFX.loop('wind');
+  if (!SET.sfx || !on) { brushLoop.set(0, 0.0001); return; }
+  brushLoop.set(Math.min(1, x), 0.03);
+}
+function jingle(def) { if (SET.sfx) { MUS.jingle(def); sfxN++; } }
+
+/* ===================== 狀態 ===================== */
+let scene = 'title', paused = false;
+let M = null, fill = null, order = [], mistakes = 0, tPlay = 0, sel = -1, nDone = 0, colLeft = {}, curVr = '', isDaily = false, isTut = false;
+let tool = 'paint'; // paint | bucket | hand
+let saveTimer = 0;
+const cam = { s: 1, x: 0, y: 0 };
+let camTw = null;
+const stage = { x: 0, y: 0, w: 100, h: 100 };
+const cv = $('#cv'), ctx = cv.getContext('2d');
+let dpr = 1, dirty = true;
+const anims = []; // {k:'pop'|'fill'|'deny'|'hint', i, t, x, y}
+const parts = []; for (let i = 0; i < 90; i++) parts.push({ on: false });
+let bucketQ = null;
+
+/* ---------- 像素圖層 ---------- */
+let L1 = null, L1c = null, L1img = null, L2 = null, L2c = null;
+const C2 = 28;
+function itemCol(i) { return M.rgb[M.tgt[i]]; }
+function cellRGB(i) {
+  const f = fill[i], t = M.tgt[i];
+  if (f === t + 1) return M.rgb[t];
+  if (f) return mix(M.rgb[f - 1], WHITE, 0.5);
+  if (t === sel) { const c = M.rgb[sel]; return lum(c) > 0.82 ? mix(c, [128, 134, 160], 0.4) : mix(c, WHITE, 0.45); }
+  const v = 234 + lum(M.rgb[t]) * 18 | 0; return [v, v, Math.min(255, v + 3)];
+}
+function buildLayers() {
+  const N = M.N;
+  L1 = document.createElement('canvas'); L1.width = L1.height = N; L1c = L1.getContext('2d'); L1img = L1c.createImageData(N, N);
+  L2 = document.createElement('canvas'); L2.width = L2.height = N * C2; L2c = L2.getContext('2d');
+  L2c.textAlign = 'center'; L2c.textBaseline = 'middle';
+  refreshL1(); for (let i = 0; i < M.M; i++) drawL2(i);
+}
+function refreshL1() { for (let i = 0; i < M.M; i++) setL1(i); L1c.putImageData(L1img, 0, 0); }
+function setL1(i) { const c = cellRGB(i), d = L1img.data, o = i * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; }
+function drawL2(i) {
+  const N = M.N, x = (i % N) * C2, y = (i / N | 0) * C2, f = fill[i], t = M.tgt[i];
+  L2c.clearRect(x, y, C2, C2);
+  if (f === t + 1) return;
+  L2c.strokeStyle = 'rgba(120,108,140,.35)'; L2c.lineWidth = 1; L2c.strokeRect(x + 0.5, y + 0.5, C2 - 1, C2 - 1);
+  const n = M.num[t];
+  L2c.font = '800 ' + (n > 9 ? 12 : 15) + 'px system-ui, sans-serif';
+  if (f) {
+    L2c.fillStyle = '#d23c4f'; L2c.fillText(n, x + C2 / 2, y + C2 / 2 + 1);
+    L2c.strokeStyle = 'rgba(210,60,79,.55)'; L2c.lineWidth = 2; L2c.beginPath(); L2c.moveTo(x + 4, y + C2 - 4); L2c.lineTo(x + C2 - 4, y + 4); L2c.stroke();
+  } else { L2c.fillStyle = 'rgba(74,59,82,.72)'; L2c.fillText(n, x + C2 / 2, y + C2 / 2 + 1); }
+}
+function updItem(i) { if (M.kind === 'p') { setL1(i); L1c.putImageData(L1img, 0, 0, i % M.N, i / M.N | 0, 1, 1); drawL2(i); } dirty = true; }
+
+/* ===================== 版面 ===================== */
+const body = document.body, panel = $('#panel');
+let land = false;
+function vw() { return window.visualViewport ? window.visualViewport.width : innerWidth; }
+function vh() { return window.visualViewport ? window.visualViewport.height : innerHeight; }
+function layout() {
+  const W = Math.round(Math.min(innerWidth, vw())), H = Math.round(Math.min(innerHeight, vh()));
+  land = W > H * 1.08;
+  body.classList.toggle('land', land);
+  body.classList.toggle('kids', !!SET.kids);
+  let l, t, r, b;
+  if (land) {
+    const pw = $('#pal').getBoundingClientRect().width || 124;
+    $('#pal').style.removeProperty('--sw');
+    l = 68; t = 50; r = pw + 14; b = 6;
+  } else {
+    const pal = $('#pal'), n = pal.children.length, base = SET.kids ? 54 : 46, avail = W - 24;
+    let sw = base;
+    if (n * base + (n - 1) * 7 > avail) { const s2 = Math.floor((avail - (n - 1) * 7) / n); sw = s2 >= 38 ? s2 : base; }
+    pal.style.setProperty('--sw', sw + 'px');
+    const ph = scene === 'play' ? panel.getBoundingClientRect().height : 160;
+    l = 0; t = 60; r = 0; b = ph + 2;
+  }
+  stage.x = l; stage.y = t; stage.w = Math.max(50, W - l - r); stage.h = Math.max(50, H - t - b);
+  const st = $('#stage').style;
+  st.left = l + 'px'; st.top = t + 'px'; st.width = stage.w + 'px'; st.height = stage.h + 'px';
+  dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(stage.w * dpr); cv.height = Math.round(stage.h * dpr);
+  if (M) clampCam();
+  dirty = true;
+}
+function fitS() { return Math.min(stage.w, stage.h) * 0.94 / 100; }
+function maxS() { return M && M.kind === 'p' ? Math.max(fitS() * 1.5, 70 * M.N / 100) : fitS() * 7; }
+function fitCam(anim) {
+  const s = fitS(), x = (stage.w - 100 * s) / 2, y = (stage.h - 100 * s) / 2;
+  if (anim) tweenCam(s, x, y); else { cam.s = s; cam.x = x; cam.y = y; camTw = null; }
+  dirty = true;
+}
+function clampCam() {
+  const mn = fitS() * 0.8, mx = maxS();
+  if (cam.s < mn) cam.s = mn; if (cam.s > mx) cam.s = mx;
+  const sz = 100 * cam.s, m = 60;
+  if (sz <= stage.w) cam.x = Math.max(Math.min(cam.x, stage.w - sz), 0); else cam.x = Math.min(m, Math.max(stage.w - m - sz, cam.x));
+  if (sz <= stage.h) cam.y = Math.max(Math.min(cam.y, stage.h - sz), 0); else cam.y = Math.min(m, Math.max(stage.h - m - sz, cam.y));
+}
+function tweenCam(s, x, y) { camTw = { s0: cam.s, x0: cam.x, y0: cam.y, s: s, x: x, y: y, t: 0 }; }
+function zoomAt(f, sx, sy, anim) {
+  const mx = maxS(), mn = fitS() * 0.8, ns = Math.max(mn, Math.min(mx, cam.s * f));
+  const wx = (sx - cam.x) / cam.s, wy = (sy - cam.y) / cam.s;
+  if (anim) tweenCam(ns, sx - wx * ns, sy - wy * ns);
+  else { cam.s = ns; cam.x = sx - wx * ns; cam.y = sy - wy * ns; clampCam(); }
+  dirty = true;
+}
+addEventListener('resize', layout);
+addEventListener('orientationchange', () => setTimeout(layout, 120));
+if (window.visualViewport) visualViewport.addEventListener('resize', layout);
+
+/* ===================== 繪圖 ===================== */
+const BG = '#f3eadb';
+function render() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, stage.w, stage.h);
+  if (!M) return;
+  const s = cam.s, X = cam.x, Y = cam.y, S = 100 * s;
+  ctx.fillStyle = 'rgba(74,59,82,.12)'; ctx.fillRect(X + 4, Y + 6, S, S);
+  ctx.fillStyle = '#fff'; ctx.fillRect(X - 5, Y - 5, S + 10, S + 10);
+  if (M.kind === 'p') renderPixel(s, X, Y, S); else renderRegion(s, X, Y);
+  const now = performance.now();
+  for (let k = anims.length - 1; k >= 0; k--) {
+    const a = anims[k], e = (now - a.t) / a.d;
+    if (e >= 1) { anims.splice(k, 1); continue; }
+    const c = itemCenter(a.i), px = X + c[0] * s, py = Y + c[1] * s;
+    if (a.k === 'pop') {
+      const cs = s * 100 / M.N, sc = 1 + 0.45 * (1 - e) * (1 - e), w = cs * sc;
+      ctx.fillStyle = css(M.rgb[M.tgt[a.i]]); ctx.fillRect(px - w / 2, py - w / 2, w, w);
+    } else if (a.k === 'deny') {
+      ctx.strokeStyle = 'rgba(226,57,59,' + (1 - e) + ')'; ctx.lineWidth = 3;
+      const w = M.kind === 'p' ? s * 100 / M.N + 6 : 26; ctx.strokeRect(px - w / 2 + Math.sin(e * 30) * 3 * (1 - e), py - w / 2, w, w);
+    } else if (a.k === 'hint') {
+      const r = 14 + 22 * ((e * 3) % 1);
+      ctx.strokeStyle = 'rgba(255,122,107,' + (1 - (e * 3) % 1) + ')'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(px, py, r, 0, TAU); ctx.stroke();
+    }
+  }
+  for (let k = 0; k < parts.length; k++) {
+    const p = parts[k]; if (!p.on) continue;
+    ctx.globalAlpha = Math.max(0, p.l); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(X + p.x * s, Y + p.y * s, p.r * (0.5 + p.l * 0.5), 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function renderPixel(s, X, Y, S) {
+  const N = M.N, cs = S / N;
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(L1, X, Y, S, S);
+  if (cs < 11) return;
+  if (cs <= 34) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium'; ctx.drawImage(L2, X, Y, S, S); return; }
+  const i0 = Math.max(0, Math.floor(-X / cs)), i1 = Math.min(N - 1, Math.floor((stage.w - X) / cs));
+  const j0 = Math.max(0, Math.floor(-Y / cs)), j1 = Math.min(N - 1, Math.floor((stage.h - Y) / cs));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const fs = Math.min(30, cs * 0.46) | 0;
+  ctx.font = '800 ' + fs + 'px system-ui, sans-serif';
+  ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(120,108,140,.35)';
+  ctx.beginPath();
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const k = j * N + i; if (fill[k] === M.tgt[k] + 1) continue;
+    ctx.rect(X + i * cs + 0.5, Y + j * cs + 0.5, cs - 1, cs - 1);
+  }
+  ctx.stroke();
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const k = j * N + i, f = fill[k]; if (f === M.tgt[k] + 1) continue;
+    ctx.fillStyle = f ? '#d23c4f' : 'rgba(74,59,82,.72)';
+    ctx.fillText(M.num[M.tgt[k]], X + (i + 0.5) * cs, Y + (j + 0.5) * cs + 1);
+  }
+}
+function regFill(r) {
+  const f = fill[r], t = M.tgt[r];
+  if (M.pre[r] || f === t + 1) return css(M.rgb[t]);
+  if (f) return css(mix(M.rgb[f - 1], WHITE, 0.5));
+  if (t === sel) { const c = M.rgb[sel]; return css(lum(c) > 0.82 ? mix(c, [128, 134, 160], 0.35) : mix(c, WHITE, 0.55)); }
+  return '#fff';
+}
+function renderRegion(s, X, Y) {
+  const now = performance.now(), R = M.regs;
+  ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * X, dpr * Y);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 100, 100); ctx.clip();
+  ctx.lineJoin = 'round';
+  const lw = Math.max(1.1, Math.min(2.6, s * 0.4)) / s;
+  for (let r = 0; r < R.length; r++) {
+    const p = pathOf(M.sh[R[r].k]);
+    let fa = null;
+    for (let k = 0; k < anims.length; k++) if (anims[k].k === 'fill' && anims[k].i === r) { fa = anims[k]; break; }
+    if (fa) {
+      ctx.fillStyle = '#fff'; ctx.fill(p);
+      const e = Math.min(1, (now - fa.t) / fa.d), rr = 4 + 130 * (1 - Math.pow(1 - e, 3));
+      ctx.save(); ctx.clip(p); ctx.fillStyle = css(M.rgb[M.tgt[r]]); ctx.beginPath(); ctx.arc(fa.x, fa.y, rr, 0, TAU); ctx.fill(); ctx.restore();
+    } else { ctx.fillStyle = regFill(r); ctx.fill(p); }
+    ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(74,59,82,.62)'; ctx.stroke(p);
+  }
+  ctx.restore();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let r = 0; r < R.length; r++) {
+    if (M.pre[r]) continue;
+    const f = fill[r]; if (f === M.tgt[r] + 1) continue;
+    const L = R[r].labels;
+    for (let k = 0; k < L.length; k++) {
+      const fs = Math.min(36, L[k].r * s * 1.05) | 0;
+      if (fs < 9) continue;
+      ctx.font = '800 ' + fs + 'px system-ui, sans-serif';
+      ctx.fillStyle = f ? '#d23c4f' : 'rgba(74,59,82,.78)';
+      ctx.fillText(M.num[M.tgt[r]], X + L[k].x * s, Y + L[k].y * s + 1);
+    }
+  }
+}
+function itemCenter(i) {
+  if (M.kind === 'p') { const c = 100 / M.N; return [(i % M.N + 0.5) * c, ((i / M.N | 0) + 0.5) * c]; }
+  return [M.regs[i].cx, M.regs[i].cy];
+}
+function burst(x, y, col, n, sp) {
+  for (let k = 0, made = 0; k < parts.length && made < n; k++) {
+    const p = parts[k]; if (p.on) continue;
+    const a = Math.random() * TAU, v = (0.4 + Math.random()) * (sp || 1);
+    p.on = true; p.x = x; p.y = y; p.vx = Math.cos(a) * v * 30; p.vy = Math.sin(a) * v * 30 - 10; p.l = 1; p.c = col; p.r = 2 + Math.random() * 3; made++;
+  }
+}
+
+/* ===================== 塗色 ===================== */
+function isOk(i) { return M.pre && M.pre[i] ? true : fill[i] === M.tgt[i] + 1; }
+function paintable(i) { return !isOk(i) && M.tgt[i] === sel; }
+function applyFill(i, how, sx, sy) {
+  if (sel < 0 || isOk(i)) return false;
+  const t = M.tgt[i];
+  if (t !== sel) {
+    if (how !== 'tap') return false;
+    mistakes++;
+    if (SET.prevent || isTut) {
+      anims.push({ k: 'deny', i: i, t: performance.now(), d: 420 });
+      sfx('boop', { pan: panOf(sx) }); KG.vibrate(25); dirty = true;
+      return false;
+    }
+    fill[i] = sel + 1; updItem(i);
+    sfx('boop', { pan: panOf(sx) }); KG.vibrate(15);
+    queueSave();
+    return false;
+  }
+  fill[i] = t + 1; order.push(i); nDone++; colLeft[t]--;
+  updItem(i);
+  const now = performance.now(), c = itemCenter(i);
+  if (M.kind === 'p') {
+    anims.push({ k: 'pop', i: i, t: now, d: 220 });
+    if (how !== 'bucket') sfx('brush', { pitch: PENTA[(M.num[t] - 1) % PENTA.length] * (1 + Math.min(strokeN, 14) * 0.012), pan: panOf(sx), vol: 0.9 });
+    if (Math.random() < 0.25) burst(c[0], c[1], css(M.rgb[t]), 2, 0.4);
+  } else {
+    const wx = sx != null ? (sx - cam.x) / cam.s : c[0], wy = sy != null ? (sy - cam.y) / cam.s : c[1];
+    anims.push({ k: 'fill', i: i, t: now, d: 380, x: wx, y: wy });
+    sfx('paint', { pitch: PENTA[(M.num[t] - 1) % PENTA.length] * 0.8, pan: panOf(sx != null ? sx : innerWidth / 2) });
+    burst(wx, wy, css(M.rgb[t]), 8, 0.8);
+    KG.vibrate(10);
+  }
+  strokeN++;
+  updSwatch(t);
+  updHud();
+  if (colLeft[t] === 0) colorDone(t);
+  queueSave();
+  if (nDone >= M.total) setTimeout(complete, 450);
+  return true;
+}
+let strokeN = 0;
+function colorDone(t) {
+  const n = M.num[t] - 1, a = PNOTES[n % 5], b = PNOTES[(n % 5) + 2], c = PNOTES[(n % 5) + 5] || 'C6';
+  if (nDone < M.total) jingle({ bpm: 220, inst: 'marimba', vol: 0.3, notes: [[a, 1], [b, 1], [c, 2]] });
+  KG.vibrate(30);
+  // 自動換到下一個還沒塗完的顏色
+  if (nDone < M.total) {
+    const nx = M.cols.find((cc) => colLeft[cc] > 0 && M.num[cc] > M.num[t]) ?? M.cols.find((cc) => colLeft[cc] > 0);
+    if (nx != null) setTimeout(() => { if (scene === 'play' && colLeft[sel] === 0) select(nx, true); }, 350);
+  }
+}
+function itemAt(sx, sy) {
+  const wx = (sx - cam.x) / cam.s, wy = (sy - cam.y) / cam.s;
+  if (wx < 0 || wy < 0 || wx >= 100 || wy >= 100) return -1;
+  if (M.kind === 'p') { const c = 100 / M.N; return (wy / c | 0) * M.N + (wx / c | 0); }
+  const r = M.rid[topAt(M.sh, wx, wy)];
+  return r < 0 ? -1 : r;
+}
+function snap(sx, sy) {
+  // 點不準也沒關係：附近有同色、還沒塗的就吸過去
+  let i = itemAt(sx, sy);
+  if (i >= 0 && paintable(i)) return i;
+  if (sel < 0) return i;
+  const rad = M.kind === 'p' ? Math.max(14, Math.min(26, cam.s * 100 / M.N * 0.9)) : 16;
+  let best = -1, bd = 1e9;
+  for (let a = 0; a < 12; a++) for (let k = 1; k <= 2; k++) {
+    const rr = rad * k / 2, x = sx + Math.cos(a * TAU / 12) * rr, y = sy + Math.sin(a * TAU / 12) * rr, j = itemAt(x, y);
+    if (j >= 0 && paintable(j) && rr < bd) { bd = rr; best = j; }
+  }
+  return best >= 0 ? best : i;
+}
+function tapAt(sx, sy) {
+  if (sel < 0) { sfx('boop'); coachMsg('先點下面的顏色'); return; }
+  if (tool === 'bucket') { bucketAt(sx, sy); return; }
+  const i = snap(sx, sy);
+  if (i < 0) return;
+  if (isOk(i)) { sfx('tap', { pitch: 1.2 }); return; }
+  strokeN = 0;
+  applyFill(i, 'tap', sx, sy);
+  tutStep('fill');
+}
+let lastDrag = null;
+function dragTo(sx, sy) {
+  const steps = lastDrag ? Math.ceil(Math.hypot(sx - lastDrag[0], sy - lastDrag[1]) / 5) : 1;
+  for (let k = 1; k <= steps; k++) {
+    const x = lastDrag ? lastDrag[0] + (sx - lastDrag[0]) * k / steps : sx, y = lastDrag ? lastDrag[1] + (sy - lastDrag[1]) * k / steps : sy;
+    const i = itemAt(x, y);
+    if (i >= 0 && paintable(i)) { applyFill(i, 'drag', x, y); tutStep('drag'); }
+    else if (M.kind === 'p' && SET.kids) { const j = snap(x, y); if (j >= 0 && paintable(j)) applyFill(j, 'drag', x, y); }
+  }
+  lastDrag = [sx, sy];
+}
+function bucketAt(sx, sy) {
+  if (bucketCount() <= 0) { sfx('boop'); KG.toast('油漆桶用完了，完成圖畫可以再拿到！'); setTool('paint'); return; }
+  const i = snap(sx, sy);
+  if (i < 0 || !paintable(i)) { sfx('boop'); coachMsg('油漆桶要倒在有「' + M.num[sel] + '」的地方'); return; }
+  const list = [];
+  if (M.kind === 'p') {
+    const N = M.N, seen = new Uint8Array(M.M); let q = [i]; seen[i] = 1;
+    while (q.length) {
+      list.push(q); const nq = [];
+      for (const p of q) {
+        const x = p % N;
+        const nb = [x > 0 ? p - 1 : -1, x < N - 1 ? p + 1 : -1, p - N, p + N];
+        for (const n of nb) if (n >= 0 && n < M.M && !seen[n] && paintable(n)) { seen[n] = 1; nq.push(n); }
+      }
+      q = nq;
+    }
+  } else {
+    for (let r = 0; r < M.M; r++) if (paintable(r)) list.push([r]);
+  }
+  ST.set('cbn:bucket', bucketCount() - 1); updBucket();
+  bucketQ = { L: list, k: 0, t: 0, sx: sx, sy: sy };
+  sfx('flood', { pan: panOf(sx) }); KG.vibrate(30);
+  setTool('paint');
+}
+function select(c, auto) {
+  if (!M || M.num[c] == null) return;
+  sel = c;
+  document.querySelectorAll('.sw').forEach((b) => b.classList.toggle('on', +b.dataset.c === c));
+  if (M.kind === 'p') refreshL1();
+  dirty = true;
+  sfx('pick', { pitch: PENTA[(M.num[c] - 1) % PENTA.length] * 0.9, rp: 0.02 });
+  const b = document.querySelector('.sw.on'); if (b && b.scrollIntoView && land) b.scrollIntoView({ block: 'nearest' });
+  if (!auto) tutStep('select');
+}
+function hint() {
+  if (!M) return;
+  let cands = [];
+  for (let i = 0; i < M.M; i++) if (!isOk(i) && M.tgt[i] === sel) cands.push(i);
+  const other = !cands.length;
+  if (other) for (let i = 0; i < M.M; i++) if (!isOk(i)) cands.push(i);
+  if (!cands.length) return;
+  const cx = (stage.w / 2 - cam.x) / cam.s, cy = (stage.h / 2 - cam.y) / cam.s;
+  let best = cands[0], bd = 1e9;
+  for (const i of cands) { const c = itemCenter(i), d = (c[0] - cx) ** 2 + (c[1] - cy) ** 2; if (d < bd) { bd = d; best = i; } }
+  if (other) select(M.tgt[best], true);
+  const c = itemCenter(best);
+  let s = cam.s;
+  if (M.kind === 'p') s = Math.max(s, Math.min(maxS(), 34 * M.N / 100)); else s = Math.max(s, Math.min(maxS(), 22 / Math.max(1.5, M.regs[best].maxR)));
+  tweenCam(s, stage.w / 2 - c[0] * s, stage.h / 2 - c[1] * s);
+  anims.push({ k: 'hint', i: best, t: performance.now(), d: 1500 });
+  sfx('swoosh', { pitch: 1.1 });
+  dirty = true;
+}
+
+/* ===================== 指標操作 ===================== */
+const ptrs = new Map();
+let gest = null, spaceDown = false;
+function lp(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * (stage.w / r.width), (e.clientY - r.top) * (stage.h / r.height)]; }
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+cv.addEventListener('pointerdown', (e) => {
+  if (scene !== 'play' || paused || !M) return;
+  e.preventDefault();
+  try { cv.setPointerCapture(e.pointerId); } catch (er) { /* 忽略 */ }
+  const p = lp(e);
+  ptrs.set(e.pointerId, p);
+  camTw = null;
+  if (ptrs.size >= 2) {
+    if (gest && gest.k === 'paint' && gest.on) endStroke();
+    const a = Array.from(ptrs.values());
+    gest = { k: 'pinch', d0: Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) || 1, s0: cam.s, mx: (a[0][0] + a[1][0]) / 2, my: (a[0][1] + a[1][1]) / 2, wx: 0, wy: 0 };
+    gest.wx = (gest.mx - cam.x) / cam.s; gest.wy = (gest.my - cam.y) / cam.s;
+    return;
+  }
+  if (e.button === 1 || e.button === 2 || tool === 'hand' || spaceDown) gest = { k: 'pan', x: p[0], y: p[1], cx: cam.x, cy: cam.y };
+  else gest = { k: 'paint', id: e.pointerId, x: p[0], y: p[1], on: false, t: performance.now(), lx: p[0], ly: p[1], lt: performance.now() };
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!ptrs.has(e.pointerId) || !gest) return;
+  const p = lp(e); ptrs.set(e.pointerId, p);
+  if (gest.k === 'pinch' && ptrs.size >= 2) {
+    const a = Array.from(ptrs.values()), d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) || 1;
+    const mx = (a[0][0] + a[1][0]) / 2, my = (a[0][1] + a[1][1]) / 2;
+    cam.s = Math.max(fitS() * 0.8, Math.min(maxS(), gest.s0 * d / gest.d0));
+    cam.x = mx - gest.wx * cam.s; cam.y = my - gest.wy * cam.s; clampCam(); dirty = true;
+  } else if (gest.k === 'pan') {
+    cam.x = gest.cx + p[0] - gest.x; cam.y = gest.cy + p[1] - gest.y; clampCam(); dirty = true;
+  } else if (gest.k === 'paint' && tool === 'paint') {
+    if (!gest.on && Math.hypot(p[0] - gest.x, p[1] - gest.y) > 7) { gest.on = true; lastDrag = [gest.x, gest.y]; strokeN = 0; dragTo(gest.x, gest.y); }
+    if (gest.on) {
+      dragTo(p[0], p[1]);
+      const now = performance.now(), sp = Math.hypot(p[0] - gest.lx, p[1] - gest.ly) / Math.max(8, now - gest.lt);
+      gest.lx = p[0]; gest.ly = p[1]; gest.lt = now;
+      brushSound(true, sp * 0.6);
+    }
+  }
+});
+function endStroke() { lastDrag = null; brushSound(false); }
+function ptrUp(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (!gest) return;
+  if (gest.k === 'paint' && gest.id === e.pointerId) {
+    if (!gest.on && e.type === 'pointerup') { const p = lp(e); tapAt(p[0], p[1]); }
+    endStroke(); gest = null;
+  } else if (gest.k === 'pinch' && ptrs.size < 2) {
+    gest = null;
+    if (ptrs.size === 1) { const p = ptrs.values().next().value; gest = { k: 'pan', x: p[0], y: p[1], cx: cam.x, cy: cam.y }; }
+    tutStep('zoom');
+  } else if (gest.k === 'pan' && ptrs.size === 0) gest = null;
+}
+cv.addEventListener('pointerup', ptrUp);
+cv.addEventListener('pointercancel', ptrUp);
+cv.addEventListener('lostpointercapture', ptrUp);
+cv.addEventListener('wheel', (e) => {
+  if (scene !== 'play' || paused) return;
+  e.preventDefault(); camTw = null;
+  const p = lp(e);
+  if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), p[0], p[1]);
+  else { cam.x -= e.deltaX; clampCam(); dirty = true; }
+}, { passive: false });
+addEventListener('keydown', (e) => {
+  if (e.key === ' ') spaceDown = true;
+  if (scene !== 'play') { if (scene === 'title' && e.key === 'Enter') { $('#bStart').click(); } return; }
+  if (paused) { if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') resume(); return; }
+  const k = e.key;
+  if (/^[0-9]$/.test(k)) { const n = k === '0' ? 10 : +k, c = M.cols[n - 1]; if (c != null) select(c); }
+  else if (k === '+' || k === '=') zoomBtn(1.5);
+  else if (k === '-' || k === '_') zoomBtn(1 / 1.5);
+  else if (k === 'f' || k === 'F') { fitCam(true); sfx('swoosh', { pitch: 0.8 }); }
+  else if (k === 'h' || k === 'H') hint();
+  else if (k === 'b' || k === 'B') setTool(tool === 'bucket' ? 'paint' : 'bucket');
+  else if (k === 'Escape' || k === 'p' || k === 'P') pauseGame();
+  else if (k.startsWith('Arrow')) {
+    const d = 60; if (k === 'ArrowLeft') cam.x += d; if (k === 'ArrowRight') cam.x -= d; if (k === 'ArrowUp') cam.y += d; if (k === 'ArrowDown') cam.y -= d;
+    clampCam(); dirty = true;
+  } else return;
+  e.preventDefault();
+});
+addEventListener('keyup', (e) => { if (e.key === ' ') spaceDown = false; });
+function zoomBtn(f) { zoomAt(f, stage.w / 2, stage.h / 2, true); sfx('click', { pitch: f > 1 ? 1.15 : 0.85 }); tutStep('zoom'); }
+
+/* ===================== 介面 ===================== */
+function btn(id, fn) { $(id).addEventListener('click', fn); }
+function buildPalette() {
+  const el = $('#pal'); el.innerHTML = '';
+  M.cols.forEach((c) => {
+    const b = document.createElement('button'), rgb = M.rgb[c];
+    b.className = 'sw'; b.dataset.c = c;
+    b.style.setProperty('--c', M.pal[c]); b.style.setProperty('--t', lum(rgb) > 0.6 ? '#4a3b52' : '#fff');
+    b.innerHTML = '<b>' + M.num[c] + '</b><i></i>';
+    b.addEventListener('click', () => { select(c); });
+    el.appendChild(b); updSwatch(c, b);
+  });
+}
+function updSwatch(c, b) {
+  b = b || document.querySelector('.sw[data-c="' + c + '"]'); if (!b) return;
+  const left = colLeft[c];
+  b.classList.toggle('done', left === 0);
+  b.querySelector('i').textContent = left === 0 ? '✓' : left;
+}
+function updHud() {
+  const pc = M.total ? Math.floor(nDone / M.total * 100) : 0;
+  $('#hPct').textContent = pc + '%'; $('#hBar').style.width = pc + '%';
+  const f = nDone / M.total;
+  MUS.setLayer('p1', f >= 0.25); MUS.setLayer('p2', f >= 0.5); MUS.setLayer('p3', f >= 0.75);
+  MUS.setTempo(f >= 0.9 ? 1.04 : 1);
+}
+function updBucket() {
+  const on = bucketUnlocked(), n = bucketCount();
+  $('#bkCnt').textContent = on ? n : '鎖';
+  $('#tBucket').classList.toggle('lock', !on || n <= 0);
+}
+function setTool(t) {
+  tool = t;
+  $('#tBucket').classList.toggle('on', t === 'bucket'); $('#tHand').classList.toggle('on', t === 'hand');
+  cv.classList.toggle('hand', t === 'hand');
+}
+btn('#tHint', () => { hint(); tutStep('hint'); });
+btn('#tBucket', () => {
+  if (!bucketUnlocked()) { sfx('boop'); KG.toast('完成第一張圖就能解鎖油漆桶！'); return; }
+  if (bucketCount() <= 0) { sfx('boop'); KG.toast('油漆桶用完了，完成圖畫可以再拿到！'); return; }
+  setTool(tool === 'bucket' ? 'paint' : 'bucket'); sfx('ui');
+  if (tool === 'bucket') KG.toast('點一下有「' + (M.num[sel] || '') + '」的地方倒油漆');
+});
+btn('#tHand', () => { setTool(tool === 'hand' ? 'paint' : 'hand'); sfx('ui'); });
+btn('#tIn', () => zoomBtn(1.5));
+btn('#tOut', () => zoomBtn(1 / 1.5));
+btn('#tFit', () => { fitCam(true); sfx('swoosh', { pitch: 0.8 }); });
+btn('#pauseBtn', () => pauseGame());
+
+function show(id, on) { $(id).classList.toggle('hide', !on); }
+function setScene(s) {
+  scene = s;
+  show('#title', s === 'title'); show('#gallery', s === 'gallery');
+  const pl = s === 'play' || s === 'result';
+  show('#hud', pl); show('#pauseBtn', s === 'play'); show('#panel', s === 'play');
+  if (s !== 'play') { coachHide(); }
+  layout();
+}
+
+/* ---------- 開始一張圖 ---------- */
+function openPic(pic, opts) {
+  opts = opts || {};
+  isTut = pic.id === 'tut'; isDaily = !!opts.daily;
+  curVr = isTut ? (SET.style === 'r' ? 'r' : 'p10') : variantOf();
+  M = getModel(pic, curVr);
+  fill = new Uint8Array(M.M); order = []; mistakes = 0; tPlay = 0; nDone = 0; colLeft = Object.assign({}, M.colTotal);
+  anims.length = 0; parts.forEach((p) => { p.on = false; }); bucketQ = null;
+  const sv = !isTut && !opts.fresh ? loadSave(pic.id, curVr) : null;
+  if (sv) {
+    const o = sv.o || '';
+    for (let k = 0; k + 1 < o.length; k += 2) { const i = dec2(o, k); if (i < M.M && !fill[i]) { fill[i] = M.tgt[i] + 1; order.push(i); nDone++; colLeft[M.tgt[i]]--; } }
+    const w = sv.w || '';
+    for (let k = 0; k + 2 < w.length + 1; k += 3) { const i = dec2(w, k), c = B64.indexOf(w[k + 2]); if (i < M.M && !fill[i] && M.rgb[c]) fill[i] = c + 1; }
+    mistakes = sv.m || 0; tPlay = sv.t || 0;
+  }
+  if (M.kind === 'p') buildLayers();
+  $('#hName').textContent = (isDaily ? '今日・' : '') + pic.n;
+  setScene('play');
+  buildPalette();
+  const first = M.cols.find((c) => colLeft[c] > 0);
+  sel = -1;
+  if (!isTut && first != null) select(first, true);
+  updHud(); updBucket(); setTool('paint');
+  layout(); fitCam(false);
+  paused = false;
+  MUS.play(playSong(pic.c));
+  if (!isTut) ST.set('cbn:last', { id: pic.id, vr: curVr, daily: isDaily });
+  if (isTut) tutStart();
+  if (nDone >= M.total && M.total > 0) setTimeout(complete, 300);
+}
+function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
+function saveNow() {
+  clearTimeout(saveTimer);
+  if (!M || isTut) return;
+  let o = ''; for (const i of order) o += enc2(i);
+  let w = ''; for (let i = 0; i < M.M; i++) if (fill[i] && fill[i] !== M.tgt[i] + 1) w += enc2(i) + B64[fill[i] - 1];
+  ST.set(saveKey(M.pic.id, curVr), { o: o, w: w, m: mistakes, t: Math.round(tPlay) });
+  PROG[M.pic.id + ':' + curVr] = Math.floor(nDone / M.total * 100); ST.set('cbn:prog', PROG);
+}
+
+/* ---------- 暫停 ---------- */
+function pauseGame() {
+  if (scene !== 'play' || paused) return;
+  paused = true; saveNow(); endStroke(); ptrs.clear(); gest = null;
+  MUS.pause(); sfx('back');
+  refreshToggles(); show('#pause', true); coachHide(true);
+}
+function resume() {
+  if (!paused) return;
+  paused = false; show('#pause', false); MUS.resume(); sfx('ui'); lastT = performance.now();
+  $('#pRestart').textContent = '重新開始這張'; restartArm = false;
+  if (isTut) tutShow();
+}
+let restartArm = false;
+btn('#pResume', resume);
+btn('#pRestart', () => {
+  if (!restartArm) { restartArm = true; $('#pRestart').textContent = '再按一次：確定重來'; sfx('click'); return; }
+  restartArm = false; $('#pRestart').textContent = '重新開始這張';
+  show('#pause', false); paused = false;
+  if (!isTut) ST.set(saveKey(M.pic.id, curVr), null);
+  delete PROG[M.pic.id + ':' + curVr]; ST.set('cbn:prog', PROG);
+  sfx('whoosh'); MUS.resume();
+  openPic(M.pic, { daily: isDaily, fresh: true });
+});
+btn('#pGal', () => { show('#pause', false); paused = false; MUS.resume(); goGallery(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (scene === 'play') pauseGame(); else saveNow(); } });
+addEventListener('pagehide', saveNow);
+
+/* ---------- 開關 ---------- */
+function refreshToggles() {
+  const m = MUS.isEnabled();
+  [['#tgMusic', m, '音樂'], ['#pMusic', m, '音樂'], ['#tgSfx', SET.sfx, '音效'], ['#pSfx', SET.sfx, '音效'],
+   ['#tgPrev', SET.prevent, '防止塗錯'], ['#pPrev', SET.prevent, '防止塗錯'], ['#tgKids', SET.kids, '小小孩模式']].forEach((a) => {
+    const b = $(a[0]); b.textContent = a[2] + (a[1] ? '：開' : '：關'); b.classList.toggle('off', !a[1]);
+  });
+}
+function togMusic() { MUS.setEnabled(!MUS.isEnabled()); refreshToggles(); sfx('ui'); }
+function togSfx() { SET.sfx = !SET.sfx; saveSet(); if (!SET.sfx) brushSound(false); refreshToggles(); sfx('ui'); }
+function togPrev() { SET.prevent = !SET.prevent; saveSet(); refreshToggles(); sfx('ui'); }
+btn('#tgMusic', togMusic); btn('#pMusic', togMusic); btn('#tgSfx', togSfx); btn('#pSfx', togSfx); btn('#tgPrev', togPrev); btn('#pPrev', togPrev);
+btn('#tgKids', () => {
+  SET.kids = !SET.kids;
+  if (SET.kids) { SET.style = 'r'; SET.prevent = true; KG.toast('小小孩模式：大色塊、不會塗錯'); }
+  else KG.toast('大朋友模式：可以選像素格');
+  saveSet(); refreshToggles(); refreshTitle(); sfx('select'); layout();
+});
+
+/* ===================== 完成 ===================== */
+let replay = null;
+function complete() {
+  if (scene !== 'play' || !M || nDone < M.total) return;
+  saveNow(); endStroke(); coachHide(true);
+  setScene('result');
+  if (isTut) {
+    SET.tut = 1; saveSet();
+    jingle({ bpm: 150, inst: 'bell', vol: 0.3, notes: [['C5', 1], ['E5', 1], ['G5', 1], ['C6', 3]], bass: [['C3', 6, 0]], bassVol: 0.4 });
+    KG.confetti(innerWidth / 2, innerHeight / 3, 80);
+    KG.toast('你學會了！來選一張圖吧');
+    setTimeout(() => { if (scene === 'result') goGallery(); }, 1600);
+    return;
+  }
+  const key = M.pic.id + ':' + curVr, firstTime = !DONE[key];
+  const secs = Math.max(1, Math.round(tPlay)), stars = mistakes <= 2 ? 3 : mistakes <= 8 ? 2 : 1;
+  const prev = DONE[key];
+  DONE[key] = { t: prev ? Math.min(prev.t, secs) : secs, st: Math.max(prev ? prev.st : 0, stars) };
+  ST.set('cbn:done', DONE);
+  ST.set(saveKey(M.pic.id, curVr), null); PROG[key] = 100; ST.set('cbn:prog', PROG);
+  ST.set('cbn:last', null);
+  const ids = new Set(Object.keys(DONE).map((k) => k.split(':')[0]));
+  KG.best('color-by-number:done', ids.size);
+  let reward = '';
+  if (!bucketUnlocked()) { ST.set('cbn:bkOn', true); ST.set('cbn:bucket', 3); reward = '解鎖油漆桶！送你 3 次。'; }
+  else if (firstTime) { const add = isDaily ? 3 : 2; ST.set('cbn:bucket', bucketCount() + add); reward = '油漆桶 +' + add + '。'; }
+  if (isDaily) {
+    const dd = ST.get('cbn:daily', {});
+    if (!dd[today()]) { dd[today()] = 1; ST.set('cbn:daily', dd); reward += '今日一張完成！'; }
+  }
+  MUS.stop(0.6);
+  jingle({ bpm: 132, inst: 'bell', vol: 0.26, notes: [['A4', 1], ['C5', 1], ['F5', 1], ['E5', 1], ['G5', 1], ['A5+F5', 4]], bass: [['F3', 5, 0], ['C3', 3, 5]], bassVol: 0.45 });
+  setTimeout(() => sfx('sparkle'), 700);
+  KG.confetti(innerWidth / 2, innerHeight / 3, 110);
+  KG.vibrate([30, 40, 60]);
+  $('#rTitle').textContent = '完成：' + M.pic.n;
+  const mm = Math.floor(secs / 60), ss = secs % 60;
+  $('#rMsg').textContent = '用了 ' + (mm ? mm + ' 分 ' : '') + ss + ' 秒・塗錯 ' + mistakes + ' 次' + (prev ? '（最快 ' + fmtT(DONE[key].t) + '）' : '') + (reward ? '\n' + reward : '');
+  $('#rMsg').style.whiteSpace = 'pre-line';
+  const st = $('#rStars'); st.innerHTML = '';
+  for (let k = 0; k < 3; k++) st.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 40 40"><path d="M20 3l5.2 10.6 11.7 1.7-8.5 8.3 2 11.6L20 29.7 9.6 35.2l2-11.6-8.5-8.3 11.7-1.7z" fill="' + (k < stars ? '#ffc93c' : '#e3dbe8') + '" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>');
+  st.dataset.n = stars;
+  show('#result', true);
+  startReplay(true);
+}
+function fmtT(s) { const m = Math.floor(s / 60); return (m ? m + '分' : '') + (s % 60) + '秒'; }
+const rcv = $('#rcv'), rctx = rcv.getContext('2d');
+function startReplay(first) {
+  replay = { t: performance.now(), d: Math.min(4200, 1600 + order.length * 6), first: first, shown: -1, buf: null };
+  if (M.kind === 'p') {
+    const c = document.createElement('canvas'); c.width = c.height = M.N; replay.c = c; replay.cx = c.getContext('2d');
+    replay.img = replay.cx.createImageData(M.N, M.N);
+    for (let i = 0; i < M.M; i++) { const v = 238, o = i * 4; replay.img.data[o] = v; replay.img.data[o + 1] = v; replay.img.data[o + 2] = v + 3; replay.img.data[o + 3] = 255; }
+  }
+  sfx('whoosh', { pitch: 0.9, rp: 0, vol: 0.7 });
+  setTimeout(() => sfx('swoosh', { pitch: 0.7, rp: 0, vol: 0.6 }), 260);
+}
+function drawReplay() {
+  if (!replay) return;
+  const e = Math.min(1, (performance.now() - replay.t) / replay.d), n = Math.floor(order.length * (e < 1 ? e * e * (3 - 2 * e) : 1));
+  if (n === replay.shown && e < 1) return;
+  const W = rcv.width;
+  rctx.setTransform(1, 0, 0, 1, 0, 0); rctx.fillStyle = '#fff'; rctx.fillRect(0, 0, W, W);
+  if (M.kind === 'p') {
+    const d = replay.img.data;
+    for (let k = Math.max(0, replay.shown); k < n; k++) { const i = order[k], c = M.rgb[M.tgt[i]], o = i * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; }
+    replay.cx.putImageData(replay.img, 0, 0);
+    rctx.imageSmoothingEnabled = false; rctx.drawImage(replay.c, 0, 0, W, W);
+  } else {
+    const done = new Uint8Array(M.M); for (let k = 0; k < n; k++) done[order[k]] = 1;
+    drawRegions(rctx, W / 100, done);
+  }
+  if (n !== replay.shown && n > 0 && e < 1 && n % 4 === 0) sfx('brush', { pitch: 1.5 + e, vol: 0.25 });
+  replay.shown = n;
+  if (e >= 1) {
+    const fst = replay.first; replay = null;
+    if (fst) { const st = $('#rStars').children; for (let k = 0; k < st.length; k++) setTimeout(() => { st[k].classList.add('in'); if (k < +$('#rStars').dataset.n) sfx('star', { pitch: 1 + k * 0.12 }); }, k * 220); }
+    setTimeout(() => { if (scene === 'result') MUS.play(SONG_TITLE); }, 1800);
+  }
+}
+function drawRegions(c, sc, done) {
+  c.save(); c.scale(sc, sc); c.lineJoin = 'round';
+  for (let r = 0; r < M.regs.length; r++) {
+    const p = pathOf(M.sh[M.regs[r].k]);
+    c.fillStyle = (M.pre[r] || !done || done[r]) ? M.pal[M.tgt[r]] : '#fff'; c.fill(p);
+    c.lineWidth = 0.35; c.strokeStyle = 'rgba(74,59,82,.55)'; c.stroke(p);
+  }
+  c.restore();
+}
+btn('#rReplay', () => { $('#rStars').querySelectorAll('svg').forEach((s) => s.classList.add('in')); startReplay(false); });
+btn('#rSave', () => {
+  const W = 900, H = 1000, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fbf5ea'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#fff'; g.fillRect(40, 40, 820, 820);
+  g.save(); g.translate(50, 50);
+  if (M.kind === 'p') {
+    const t = document.createElement('canvas'); t.width = t.height = M.N; const tc = t.getContext('2d'), im = tc.createImageData(M.N, M.N);
+    for (let i = 0; i < M.M; i++) { const cc = M.rgb[M.tgt[i]], o = i * 4; im.data[o] = cc[0]; im.data[o + 1] = cc[1]; im.data[o + 2] = cc[2]; im.data[o + 3] = 255; }
+    tc.putImageData(im, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(t, 0, 0, 800, 800);
+  } else { const s0 = M; g.scale(8, 8); g.lineJoin = 'round'; s0.regs.forEach((rg) => { const p = pathOf(s0.sh[rg.k]); g.fillStyle = s0.pal[rg.col]; g.fill(p); g.lineWidth = 0.3; g.strokeStyle = 'rgba(74,59,82,.5)'; g.stroke(p); }); }
+  g.restore();
+  g.fillStyle = '#4a3b52'; g.font = '800 44px system-ui, sans-serif'; g.textAlign = 'center';
+  g.fillText(M.pic.n, W / 2, 925);
+  g.font = '700 24px system-ui, sans-serif'; g.fillStyle = '#9a8ca3'; g.fillText('照數字塗色・小朋友遊戲樂園', W / 2, 965);
+  c.toBlob((b) => {
+    if (!b) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'color-by-number-' + M.pic.id + '.png';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }, 'image/png');
+  sfx('coin'); KG.toast('圖片下載好了！');
+});
+btn('#rNext', () => {
+  show('#result', false); sfx('select');
+  const list = PICS.filter((p) => !DONE[p.id + ':' + variantOf()]);
+  const cur = M.pic.ix, nx = list.find((p) => p.ix > cur) || list[0] || PICS[(cur + 1) % PICS.length];
+  openPic(nx);
+});
+btn('#rGal', () => { show('#result', false); goGallery(); sfx('back'); });
+
+/* ===================== 教學 ===================== */
+let tut = 0;
+const coach = $('#coach'), ring = $('#ring');
+function tutStart() { tut = 1; setTimeout(tutShow, 300); }
+function tutShow() {
+  if (!isTut || scene !== 'play') return;
+  const msgs = {
+    1: ['先點下面的顏色「1」', () => $('.sw')],
+    2: [M.kind === 'p' ? '點一格寫著「1」的格子' : '點一下寫著「1」的地方', () => null],
+    3: ['手指按住拖過去，一次塗好多格！', () => null],
+    4: ['顏色 1 塗完會自動換顏色，把整張圖塗滿吧！', () => $('#tHint')]
+  };
+  const m = msgs[tut]; if (!m) { coachHide(); return; }
+  coachAt(m[0], m[1]());
+}
+function tutStep(ev) {
+  if (!isTut) return;
+  if (tut === 1 && ev === 'select') { tut = 2; tutShow(); }
+  else if (tut === 2 && ev === 'fill') { tut = M.kind === 'p' ? 3 : 4; tutShow(); }
+  else if (tut === 3 && ev === 'drag' && strokeN >= 3) { tut = 4; tutShow(); setTimeout(() => { if (tut === 4) coachHide(); }, 3500); }
+}
+function coachAt(txt, el) {
+  coach.textContent = txt; coach.classList.remove('hide', 'up', 'dn', 'nx');
+  const W = innerWidth;
+  let x, y;
+  if (el) {
+    const r = el.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top;
+    ring.style.left = x + 'px'; ring.style.top = (r.top + r.height / 2) + 'px'; ring.classList.remove('hide');
+  } else {
+    const t = M ? itemCenter(firstMatch()) : [50, 50]; x = stage.x + cam.x + t[0] * cam.s; y = stage.y + cam.y + t[1] * cam.s;
+    ring.style.left = x + 'px'; ring.style.top = y + 'px'; ring.classList.remove('hide');
+    const cw = coach.offsetWidth, ch = coach.offsetHeight, mid = stage.y + stage.h / 2;
+    const top = y > mid ? stage.y + 8 : stage.y + stage.h - ch - 8;
+    coach.style.left = Math.max(8, Math.min(W - cw - 8, stage.x + stage.w / 2 - cw / 2)) + 'px'; coach.style.top = top + 'px'; coach.classList.add('nx');
+    return;
+  }
+  const cw = coach.offsetWidth, ch = coach.offsetHeight;
+  let left = Math.max(8, Math.min(W - cw - 8, x - cw / 2)), top = y - ch - 14, cls = 'dn';
+  if (top < 64) { top = y + 40; cls = 'up'; }
+  if (land && el && el.closest('#tools')) { left = el.getBoundingClientRect().right + 14; top = el.getBoundingClientRect().top; cls = 'nx'; }
+  if (land && el && el.closest('#pal')) { left = el.getBoundingClientRect().left - cw - 16; top = el.getBoundingClientRect().top; cls = 'nx'; }
+  coach.style.left = left + 'px'; coach.style.top = top + 'px'; coach.classList.add(cls);
+  coach.style.setProperty('--ax', Math.max(16, Math.min(cw - 16, x - left)) + 'px');
+}
+function firstMatch() { for (let i = 0; i < M.M; i++) if (paintable(i)) return i; return 0; }
+function coachHide(keep) { coach.classList.add('hide'); ring.classList.add('hide'); if (!keep) tut = isTut ? tut : 0; }
+let coachTimer = 0;
+function coachMsg(t) { if (isTut && tut) return; coachAt(t, $('.sw')); clearTimeout(coachTimer); coachTimer = setTimeout(() => coachHide(), 1800); }
+
+/* ===================== 標題 ===================== */
+const LOGO = [['照', '#ff7a6b'], ['數', '#f5b83d'], ['字', '#3fb6a8'], ['塗', '#6c8cff'], ['色', '#c37cf0']];
+$('#logo').innerHTML = LOGO.map((l, i) => '<span style="--c:' + l[1] + ';--d:' + (-i * 0.4) + 's"><i>' + (i + 1) + '</i>' + l[0] + '</span>').join('');
+const tcv = $('#tcv'), tctx = tcv.getContext('2d');
+let tprev = null;
+function refreshTitle() {
+  refreshToggles();
+  const dp = dailyPic(), dd = ST.get('cbn:daily', {})[today()];
+  $('#bDaily').textContent = '今日一張：' + dp.n + (dd ? ' ✓' : '');
+  const last = ST.get('cbn:last', null);
+  const lp2 = last && PBYID[last.id];
+  show('#bCont', !!lp2);
+  if (lp2) $('#bCont').textContent = '繼續：' + lp2.n + ' ' + (PROG[last.id + ':' + last.vr] || 0) + '%';
+  const ids = new Set(Object.keys(DONE).map((k) => k.split(':')[0]));
+  $('#tRec').textContent = '已完成 ' + ids.size + ' / ' + PICS.length + ' 張' + (bucketUnlocked() ? '・油漆桶 ' + bucketCount() : '');
+  $('#tcap').textContent = '今日一張・' + dp.n;
+  // 標題預覽：今日一張自己慢慢塗起來
+  const N = 20, m = getModel(dp, 'p20');
+  tcv.width = tcv.height = N;
+  const ord = []; for (let i = 0; i < m.M; i++) ord.push(i);
+  const key = (i) => (i % N) + (i / N | 0) + ((i * 7919) % 13) * 0.32;
+  ord.sort((a, b) => key(a) - key(b));
+  tprev = { m: m, ord: ord, k: 0, img: tctx.createImageData(N, N), hold: 0 };
+  resetPrev(true);
+}
+function resetPrev(first) {
+  const d = tprev.img.data, m = tprev.m;
+  for (let i = 0; i < m.M; i++) { const v = 222 + lum(m.rgb[m.tgt[i]]) * 26 | 0, o = i * 4; d[o] = v; d[o + 1] = v; d[o + 2] = v + 4; d[o + 3] = 255; }
+  tprev.k = 0; tprev.hold = 0;
+  if (first) tickPrev(m.M * 0.45 / 160);
+}
+function tickPrev(dt) {
+  if (!tprev) return;
+  const m = tprev.m, d = tprev.img.data;
+  if (tprev.k >= m.M) { tprev.hold += dt; if (tprev.hold > 2.5) resetPrev(); else return; }
+  const n = Math.min(m.M, tprev.k + Math.max(1, Math.round(dt * 110)));
+  for (; tprev.k < n; tprev.k++) { const i = tprev.ord[tprev.k], c = m.rgb[m.tgt[i]], o = i * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; }
+  tctx.putImageData(tprev.img, 0, 0);
+}
+btn('#bStart', () => { sfx('select'); if (!SET.tut) openPic(TUT); else goGallery(); });
+btn('#bHow', () => { sfx('select'); openPic(TUT); });
+btn('#bDaily', () => {
+  sfx('select');
+  jingle({ bpm: 160, inst: 'flute', vol: 0.3, notes: [['D5', 1], ['F#5', 1], ['A5', 2]] });
+  openPic(dailyPic(), { daily: true });
+});
+btn('#bCont', () => {
+  const last = ST.get('cbn:last', null); if (!last || !PBYID[last.id]) return;
+  sfx('select');
+  if (last.vr[0] === 'r') { SET.style = 'r'; } else { SET.style = 'p'; if (!SET.kids) SET.size = +last.vr.slice(1) || 24; }
+  saveSet(); openPic(PBYID[last.id], { daily: last.daily });
+});
+function goTitle() { M = null; setScene('title'); refreshTitle(); MUS.play(SONG_TITLE); }
+
+/* ===================== 圖庫 ===================== */
+let gCat = ST.get('cbn:gcat', 'all');
+const thumbQ = [];
+function goGallery() {
+  if (M && scene === 'play') saveNow();
+  M = null; setScene('gallery'); MUS.play(SONG_TITLE); buildGallery();
+}
+function buildGallery() {
+  const cats = [['all', '全部']].concat(CATS).concat([['ing', '進行中'], ['done', '完成']]);
+  $('#gCats').innerHTML = cats.map((c) => '<button class="chip' + (c[0] === gCat ? ' on' : '') + '" data-c="' + c[0] + '">' + c[1] + '</button>').join('');
+  $('#gStyle').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === SET.style));
+  $('#gSize').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === SET.size));
+  show('#gSize', SET.style === 'p' && !SET.kids);
+  const vr = variantOf(), dp = dailyPic();
+  const list = PICS.filter((p) => {
+    const pr = PROG[p.id + ':' + vr] || 0, dn = !!DONE[p.id + ':' + vr];
+    if (gCat === 'all') return true; if (gCat === 'ing') return pr > 0 && pr < 100 && !dn; if (gCat === 'done') return dn;
+    return p.c === gCat;
+  });
+  const g = $('#gGrid'); g.innerHTML = ''; thumbQ.length = 0;
+  if (!list.length) g.innerHTML = '<p style="grid-column:1/-1;text-align:center;font-weight:800;opacity:.7">這裡還沒有圖喔</p>';
+  list.forEach((p, ix) => {
+    const b = document.createElement('button'), dn = DONE[p.id + ':' + vr], pr = dn ? 100 : (PROG[p.id + ':' + vr] || 0);
+    b.className = 'card'; b.style.animationDelay = Math.min(ix, 16) * 0.025 + 's';
+    b.innerHTML = '<canvas width="64" height="64"></canvas><span class="n">' + p.n + '</span>' +
+      (dn ? '<span class="p ok">★' + dn.st + '</span>' : pr ? '<span class="p">' + pr + '%</span>' : '') + (p === dp ? '<span class="dly">今日</span>' : '');
+    b.addEventListener('click', () => { sfx('select'); openPic(p, { daily: p === dp }); });
+    g.appendChild(b);
+    thumbQ.push([b.querySelector('canvas'), p, vr, !!dn]);
+  });
+  g.scrollTop = 0;
+}
+function drawThumb(c, p, vr, dn) {
+  const m = getModel(p, vr), sv = dn ? null : loadSave(p.id, vr), f = new Uint8Array(m.M);
+  if (dn) f.fill(1); else if (sv && sv.o) for (let k = 0; k + 1 < sv.o.length; k += 2) { const i = dec2(sv.o, k); if (i < m.M) f[i] = 1; }
+  const g = c.getContext('2d');
+  if (m.kind === 'p') {
+    c.width = c.height = m.N; const im = g.createImageData(m.N, m.N);
+    for (let i = 0; i < m.M; i++) {
+      const col = f[i] ? m.rgb[m.tgt[i]] : mix(mix(m.rgb[m.tgt[i]], WHITE, 0.62), [236, 234, 240], 0.45), o = i * 4;
+      im.data[o] = col[0]; im.data[o + 1] = col[1]; im.data[o + 2] = col[2]; im.data[o + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+  } else {
+    c.width = c.height = 128; g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+    const saveM = M; M = m; drawRegions(g, 1.28, f); M = saveM;
+  }
+}
+$('#gCats').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; gCat = b.dataset.c; ST.set('cbn:gcat', gCat); sfx('click'); buildGallery(); });
+$('#gStyle').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (SET.kids && b.dataset.v === 'p') KG.toast('小小孩模式的像素格是 16 格');
+  SET.style = b.dataset.v; saveSet(); sfx('click'); buildGallery();
+});
+$('#gSize').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; SET.size = +b.dataset.v; saveSet(); sfx('click'); buildGallery(); });
+btn('#gBack', () => { sfx('back'); goTitle(); });
+
+/* ===================== 主迴圈 ===================== */
+let lastT = performance.now();
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0, (t - lastT) / 1000)); lastT = t;
+  if (scene === 'title') tickPrev(dt);
+  if (scene === 'gallery' && thumbQ.length) { const t0 = performance.now(); while (thumbQ.length && performance.now() - t0 < 6) { const q = thumbQ.shift(); drawThumb(q[0], q[1], q[2], q[3]); } }
+  if (scene === 'result') drawReplay();
+  if (!M || (scene !== 'play' && scene !== 'result')) return;
+  if (scene === 'play' && !paused) tPlay += dt;
+  if (camTw) {
+    camTw.t += dt / 0.38; const e = camTw.t >= 1 ? 1 : 1 - Math.pow(1 - camTw.t, 3);
+    cam.s = camTw.s0 + (camTw.s - camTw.s0) * e; cam.x = camTw.x0 + (camTw.x - camTw.x0) * e; cam.y = camTw.y0 + (camTw.y - camTw.y0) * e;
+    if (camTw.t >= 1) { camTw = null; clampCam(); }
+    dirty = true;
+  }
+  if (bucketQ) {
+    bucketQ.t += dt;
+    while (bucketQ.k < bucketQ.L.length && bucketQ.t > bucketQ.k * (M.kind === 'p' ? 0.035 : 0.12)) {
+      const layer = bucketQ.L[bucketQ.k++];
+      for (const i of layer) if (paintable(i)) {
+        const c = itemCenter(i), sx = cam.x + c[0] * cam.s, sy = cam.y + c[1] * cam.s;
+        applyFill(i, 'bucket', sx, sy);
+      }
+      if (M.kind === 'p') sfx('brush', { pitch: 1 + bucketQ.k * 0.03, vol: 0.5 });
+    }
+    if (bucketQ.k >= bucketQ.L.length) bucketQ = null;
+    dirty = true;
+  }
+  let live = false;
+  for (let k = 0; k < parts.length; k++) {
+    const p = parts[k]; if (!p.on) continue;
+    p.vy += 60 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt * 1.8; if (p.l <= 0) p.on = false; live = true;
+  }
+  if (live || anims.length) dirty = true;
+  if (dirty && scene === 'play') { dirty = false; render(); }
+}
+
+/* ===================== 測試用掛鉤 ===================== */
+window.__cbn = {
+  scene: () => scene, paused: () => paused, model: () => M, sel: () => sel, done: () => nDone, cam: () => cam, stage: () => stage,
+  sfxCount: () => sfxN, mistakes: () => mistakes,
+  fillFrac: (f) => { if (!M) return; let n = Math.floor(M.total * f) - nDone; for (let i = 0; i < M.M && n > 0; i++) if (!isOk(i)) { const s0 = sel; sel = M.tgt[i]; if (applyFill(i, 'drag')) n--; sel = s0; } },
+  screenOf: (i) => { const c = itemCenter(i); return [stage.x + cam.x + c[0] * cam.s, stage.y + cam.y + c[1] * cam.s]; },
+  findItem: (col, nth) => { let n = nth || 0; for (let i = 0; i < M.M; i++) if (!isOk(i) && M.tgt[i] === col) { if (!n--) return i; } return -1; },
+  wrongItem: () => { for (let i = 0; i < M.M; i++) if (!isOk(i) && M.tgt[i] !== sel && !fill[i]) return i; return -1; },
+  open: (id, vr) => { if (vr) { if (vr[0] === 'r') SET.style = 'r'; else { SET.style = 'p'; SET.size = +vr.slice(1); } } openPic(PBYID[id]); },
+  pics: () => PICS.map((p) => p.id)
+};
+
+/* ===================== 開始 ===================== */
+setScene('title');
+refreshTitle();
+MUS.play(SONG_TITLE);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

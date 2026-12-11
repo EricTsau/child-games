@@ -240,6 +240,10 @@
   .mr .v small { display: block; font-family: var(--pf); font-size: .66rem; font-weight: 700; }
   .mr .v small.up { color: var(--ok); } .mr .v small.dn { color: var(--bad); }
   .mr .sub { grid-column: 2 / span 2; font-size: .7rem; color: var(--mut); margin-top: -4px; }
+  body.short .mrows { grid-template-columns: 1fr 1fr; column-gap: 18px; row-gap: 4px; }
+  body.short .mr { grid-template-columns: 3.6rem 1fr 2.6rem; gap: 6px; font-size: .78rem; }
+  body.short .mr .sub { font-size: .64rem; margin-top: -6px; }
+  body.short .card > p { font-size: .76rem; margin: 0 0 4px; }
   .coll { display: grid; gap: 8px; text-align: left; }
   .cser { border-radius: 10px; padding: 6px 8px; background: rgba(255, 255, 255, .04); border-left: 4px solid var(--c); }
   .cser .h { display: flex; justify-content: space-between; font-size: .8rem; font-weight: 800; }
@@ -264,7 +268,7 @@
   .stat span:nth-child(2n) { text-align: right; color: var(--gold2); font-weight: 700; font-family: var(--nf); }
   .big { font-family: var(--sf); font-size: 1.7rem; font-weight: 900; letter-spacing: 6px; padding-left: 6px; margin: 2px 0 4px; }
   .stars { font-size: 2rem; letter-spacing: 6px; margin: 0 0 6px; }
-  .stars span { display: inline-block; color: #f3cf6a; animation: starIn .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+  .stars span { display: inline-block; margin: 0 3px; color: #f3cf6a; animation: starIn .5s cubic-bezier(.2, 1.6, .4, 1) both; }
   .stars span.off { color: #4b3b2e; }
   @keyframes starIn { from { transform: scale(0) rotate(-90deg); } }
   .seatpick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
@@ -1332,7 +1336,7 @@ const ART = (() => {
     KG.sfx.play(name, { vol: o.vol, pan: o.pan, pitch: (o.pitch || 1) * (1 + (Math.random() * 2 - 1) * 0.045) });
   }
   function jingle(k) { if (sfxOn) KG.music.jingle(J[k]); }
-  function music(k) { KG.music.play(SONGS[k]); if (k === 'title') KG.music.setVolume(0.36); else if (k === 'play') KG.music.setVolume(0.3); else KG.music.setVolume(0.3); }
+  function music(k) { KG.music.play(SONGS[k]); if (k === 'title') KG.music.setVolume(0.36); else if (k === 'play') KG.music.setVolume(0.3); else KG.music.setVolume(0.46); }
   let amb = null, hum = null;
   function loops(on) {
     if (!amb) amb = KG.sfx.loop('wind');
@@ -1359,9 +1363,9 @@ const ART = (() => {
     fx.width = Math.round(W * dpr); fx.height = Math.round(H * dpr); fx.style.height = H + 'px';
     fc.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!$('title').classList.contains('hide')) ART.title($('tcv'), W, H);
-    if (S && inGame) { sizeCards(); }
+    if (S && inGame) { sizeCards(true); refreshGeom(); }
   }
-  function sizeCards() {
+  function sizeCards(sync) {
     const stage = $('stage'), st = stage.getBoundingClientRect(), n = S && S.cur ? S.cur.items.length : 1;
     let used = 0, kids = 0;
     ['mstrip', 'kind', 'price', 'status'].forEach(id => { const e = $(id); if (e.offsetParent !== null) { used += e.offsetHeight; kids++; } });
@@ -1371,7 +1375,9 @@ const ART = (() => {
     if (n === 1) cw = Math.min(cw, st.width * 0.7);
     cw = Math.max(90, Math.floor(cw));
     document.documentElement.style.setProperty('--cw', cw + 'px');
-    document.querySelectorAll('.lcard canvas').forEach(cv => { const t = +cv.dataset.t; ART.drawCard(cv, t, cw, Math.round(cw * 0.78)); });
+    drawQ = [];
+    document.querySelectorAll('.lcard canvas').forEach(cv => { const t = +cv.dataset.t; drawQ.push(() => ART.drawCard(cv, t, cw, Math.round(cw * 0.78))); });
+    if (sync) while (drawQ.length) drawQ.shift()();
   }
 
   /* ---------- 特效粒子（物件池） ---------- */
@@ -1422,10 +1428,22 @@ const ART = (() => {
   /* ---------- 遊戲時鐘（暫停時停止） ---------- */
   let clock = 0, paused = false, coachOn = false, timers = [], gen = 0, lastT = 0;
   const spd = () => (window.__ahSpeed || 1) * (set.speed ? 0.45 : 1);
+  let rq = [], drawQ = [];
+  const G = { stage: null, seats: [], cards: [] };
+  function onClean(fn) { rq.push(fn); }
+  function restart(el, cls) { if (!el) return; el.classList.remove(cls); onClean(() => onClean(() => el.classList.add(cls))); }
+  function refreshGeom() {
+    if (!inGame) return;
+    G.stage = $('stage').getBoundingClientRect();
+    G.seats = seatEls.map(els => { for (const d of els) { const r = d.getBoundingClientRect(); if (r.width > 0) return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } return null; });
+    G.cards = [...document.querySelectorAll('.lcard')].map(c => c.getBoundingClientRect());
+  }
   function later(ms, fn) { const g = gen; timers.push({ at: clock + ms, fn: () => { if (g === gen) fn(); } }); }
   function frame(ts) {
     const dt = Math.min(0.05, (ts - (lastT || ts)) / 1000); lastT = ts;
     if (!paused && !coachOn) clock += dt * 1000;
+    if (rq.length) { const q = rq; rq = []; q.forEach(f => f()); }
+    if (drawQ.length) drawQ.shift()();
     if (timers.length) {
       const due = timers.filter(t => t.at <= clock);
       if (due.length) { timers = timers.filter(t => t.at > clock); due.sort((a, b) => a.at - b.at).forEach(t => t.fn()); }
@@ -1453,7 +1471,7 @@ const ART = (() => {
 
   /* ---------- 介面：座位 ---------- */
   function buildSeats() {
-    const box = $('seats'); box.innerHTML = ''; $('meRow').innerHTML = ''; seatEls.length = 0;
+    const box = $('seats'); box.innerHTML = ''; $('meRow').innerHTML = ''; seatEls.length = 0; G.seats = [];
     S.P.forEach((P, p) => {
       const mk = (into, me) => {
         const d = document.createElement('div'); d.className = 'seat' + (p === 0 ? ' me' : ''); d.style.setProperty('--sc', col(p));
@@ -1470,6 +1488,7 @@ const ART = (() => {
       seatEls[p] = arr;
     });
     S.P.forEach((P, p) => updSeat(p));
+    onClean(refreshGeom);
   }
   function updSeat(p) {
     const P = S.P[p], ap = AE.appraise(S, p);
@@ -1495,6 +1514,7 @@ const ART = (() => {
     seatEls[p].forEach(d => { let t = d.querySelector('.think'); if (on && !t) { t = document.createElement('div'); t.className = 'think'; t.innerHTML = '<i></i><i></i><i></i>'; d.appendChild(t); } else if (!on && t) t.remove(); });
   }
   function seatXY(p) {
+    if (G.seats[p]) return G.seats[p];
     const els = seatEls[p] || [];
     for (const d of els) { const r = d.getBoundingClientRect(); if (r.width > 0) return { x: r.left + r.width / 2, y: r.top + r.height / 2, r }; }
     return { x: W / 2, y: H - 80 };
@@ -1525,7 +1545,7 @@ const ART = (() => {
   }
   function renderLot() {
     const cur = S.cur, box = $('lots');
-    box.innerHTML = '';
+    box.innerHTML = ''; G.cards = [];
     const hp = humans()[0];
     cur.items.forEach(t => {
       const it = IT[t], sr = SER[it.s], d = document.createElement('div');
@@ -1536,14 +1556,14 @@ const ART = (() => {
         (single() ? '<div class="t4">' + hintFor(hp, t) + '</div>' : '') + '</div>';
       box.appendChild(d);
     });
-    const k = $('kind'); k.innerHTML = KNAME[cur.kind] + '<small>' + KDESC[cur.kind] + '</small>'; k.classList.remove('pop'); void k.offsetWidth; k.classList.add('pop');
-    sizeCards();
+    const k = $('kind'); k.innerHTML = KNAME[cur.kind] + '<small>' + KDESC[cur.kind] + '</small>'; restart(k, 'pop');
+    onClean(() => sizeCards()); later(900, () => onClean(refreshGeom));
     $('stage').querySelectorAll('.stamp').forEach(e => e.remove());
   }
   function priceBox(lb, v, p) {
     $('price').innerHTML = lb == null ? '' : '<div class="lb">' + lb + '</div><div class="v">' + (v == null ? '—' : v + '<small>萬</small>') + '</div>' + (p != null && p >= 0 ? '<div class="who" style="color:' + col(p) + '">' + esc(nm(p)) + '</div>' : '');
   }
-  function bumpPrice() { const v = $('price').querySelector('.v'); if (v) { v.classList.remove('bump'); void v.offsetWidth; v.classList.add('bump'); } }
+  function bumpPrice() { const v = $('price').querySelector('.v'); restart(v, 'bump'); }
   function status(h) { $('status').innerHTML = h || ''; }
 
   /* ---------- 介面：動作區 ---------- */
@@ -1602,7 +1622,7 @@ const ART = (() => {
     const k = coachQ[0]; if (!k) return;
     $('coT').textContent = '邊玩邊學 · ' + COACH[k][0]; $('coB').innerHTML = COACH[k][1];
     const c = $('coach'); c.classList.remove('hide');
-    const st = $('stage').getBoundingClientRect();
+    const st = G.stage || $('stage').getBoundingClientRect();
     if (land) { c.style.top = ''; c.style.bottom = Math.max(8, H - st.bottom + 4) + 'px'; } else { c.style.bottom = ''; c.style.top = '60px'; }
     coachOn = true; sfx('ui');
   }
@@ -1926,14 +1946,14 @@ const ART = (() => {
     if (knocks === 3) { status('一次…'); sfx('gavel', { vol: 0.6 }); later(420 * spd(), () => { status('兩次…'); sfx('gavel', { vol: 0.7 }); }); }
     const slamAt = knocks === 3 ? 860 * spd() : 120;
     later(slamAt, () => {
-      const gv = $('gavel'); gv.classList.remove('slam'); void gv.getBoundingClientRect(); gv.classList.add('slam');
+      const gv = $('gavel'); restart(gv, 'slam');
       later(260, () => {
         const st = document.createElement('div');
         st.className = 'stamp ' + (w >= 0 ? 'sold' : 'none'); st.textContent = w >= 0 ? '成交' : '流標';
         $('stage').appendChild(st);
-        const sr = $('stage').getBoundingClientRect();
+        const sr = G.stage || $('stage').getBoundingClientRect();
         if (w >= 0) {
-          sfx('gavel'); sfx('stamp'); jingle('sold'); KG.vibrate(35);
+          sfx('gavel'); later(40, () => sfx('stamp')); later(110, () => jingle('sold')); KG.vibrate(35);
           emit(sr.left + sr.width / 2, sr.top + sr.height * 0.4, 22, 0, '#f3dea4');
           status('<b style="color:' + col(w) + '">' + esc(nm(w)) + '</b> 以 <b>' + man(price) + '</b> 得標');
           AE.settle(S, w, price);
@@ -1942,11 +1962,11 @@ const ART = (() => {
           later(250, () => sfx('cash', { pan: panOf(w) }));
           // 卡片飛到得標者
           later(500, () => cards.forEach((c, i) => {
-            const r = c.getBoundingClientRect();
+            const r = G.cards[i] && G.cards[i].width > 0 ? G.cards[i] : c.getBoundingClientRect();
             c.style.transform = 'translate(' + (xy.x - (r.left + r.width / 2)) + 'px,' + (xy.y - (r.top + r.height / 2)) + 'px) scale(.15) rotate(' + (i ? 12 : -12) + 'deg)'; c.style.opacity = '0';
           }));
           later(1000, () => {
-            updSeat(w); seatEls[w].forEach(d => { d.classList.remove('win'); void d.offsetWidth; d.classList.add('win'); });
+            updSeat(w); seatEls[w].forEach(d => restart(d, 'win'));
             const xy2 = seatXY(w); emit(xy2.x, xy2.y, 10, 1, col(w));
             checkSets(w, before, items);
           });
@@ -2036,7 +2056,7 @@ const ART = (() => {
     const head = sole ? (win ? '你是今晚最大的收藏家！' : '第 ' + (myRank + 1) + ' 名') : esc(nm(rank[0].p)) + ' 獲勝！';
     const rows = rank.map((r, i) => '<tr class="' + (i ? '' : 'first') + '"><td>' + (i + 1) + '</td><td class="l" style="color:' + col(r.p) + '">' + esc(nm(r.p)) + '</td><td>' + r.cash + '</td><td>' + r.items + '</td><td>' + r.bonus + '</td><td class="t">' + r.total + '</td></tr>').join('');
     $('resCard').innerHTML = '<h2>拍賣落槌</h2><div class="big" style="color:' + (win ? 'var(--gold2)' : 'var(--ink)') + '">' + head + '</div>' +
-      (stars != null ? '<div class="stars">' + [0, 1, 2].map(i => '<span class="' + (i < stars ? '' : 'off') + '" style="animation-delay:' + (0.2 + i * 0.15) + 's">★</span>').join('') + '</div>' : '') +
+      (stars != null ? '<div class="stars">' + [0, 1, 2].map(i => '<span class="' + (i < stars ? '' : 'off') + '" style="animation-delay:' + (0.2 + i * 0.15) + 's"><svg viewBox="0 0 24 24" width="1em" height="1em" style="display:block"><path fill="currentColor" d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5 1.4-7.1-5.3-5 7.2-.9z"/></svg></span>').join('') + '</div>' : '') +
       '<table class="ctab"><tr><th>名次</th><th>收藏家</th><th>現金</th><th>收藏估值</th><th>套組</th><th>總資產</th></tr>' + rows + '</table>' +
       '<p style="text-align:center;font-size:.8rem;color:var(--mut)">最後行情：' + SER.map((s, i) => s.n + ' +' + S.mk[i]).join('、') + (sole && !S.tut ? '<br>最佳紀錄 <b>' + stats.best + '</b> 萬 · 勝場 ' + stats.wins + '／' + stats.games : '') + '</p>' +
       '<div class="acts"><button class="gbtn" id="rsColl">看收藏</button><button class="gbtn" id="rsTitle">回標題</button><button class="gbtn pri" id="rsAgain">再來一場</button></div>';

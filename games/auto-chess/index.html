@@ -1334,7 +1334,10 @@ const AU = (function () {
 /* ================= 主程式 ================= */
 const E = ACE, U = E.U, NU = E.NU, TR = E.TRAITS, IT = E.ITEMS;
 const $ = id => document.getElementById(id);
-const cv = $('cv'), cx = cv.getContext('2d');
+const cv = $('cv'), mcx = cv.getContext('2d');
+let cx = mcx;
+const uic = document.createElement('canvas'), ucx = uic.getContext('2d');
+let uiT = -9, uiOk = false, popUntil = 0;
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif';
 const COSTC = ['#b8b0c6', '#6fd38a', '#5fb0ff', '#c58bff', '#ffc45c'];
 const STARC = ['#e0a46b', '#e8eef7', '#ffd34d'];
@@ -1358,6 +1361,7 @@ function layout() {
   W = Math.max(1, r.width); H = Math.max(1, r.height);
   DPR = Math.min(2, window.devicePixelRatio || 1);
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  uic.width = cv.width; uic.height = cv.height; uiOk = false;
   const land = W >= H * 1.12;
   document.body.classList.toggle('land', land);
   document.body.classList.toggle('short', H < 520);
@@ -1607,24 +1611,28 @@ function traitList(board) {
 }
 
 /* ---------- 繪圖 ---------- */
+// 介面外框（HUD、商店、板凳…）畫在離屏 canvas，對戰中最多每 0.2 秒更新一次，省下大量文字繪製
+function drawUi() {
+  cx = ucx;
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, uic.width, uic.height);
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawHud(); drawPlayers(); drawTraits(); drawBench(); drawItems(); drawShop(); drawButtons();
+  cx = mcx; uiT = gtime; uiOk = true;
+}
 function draw() {
+  const wasDirty = dirty;
   dirty = false;
   cx.setTransform(DPR, 0, 0, DPR, 0, 0);
   cx.drawImage(bgc, 0, 0, W, H);
   if (!G) return;
+  if (!uiOk || wasDirty || st !== 'battle' || gtime - uiT > 0.2 || popUntil > gtime) drawUi();
   let sx = 0, sy = 0;
   if (shake > 0 && SET.shake) { sx = (Math.random() - 0.5) * shake * 8; sy = (Math.random() - 0.5) * shake * 8; }
-  drawHud();
-  drawPlayers();
-  drawTraits();
   cx.save(); cx.translate(sx, sy);
   drawBoard();
   drawFx();
   cx.restore();
-  drawBench();
-  drawItems();
-  drawShop();
-  drawButtons();
+  cx.drawImage(uic, 0, 0, W, H);
   if (drag && drag.moved) drawDrag();
   if (banner) drawBanner();
 }
@@ -2146,7 +2154,7 @@ function equip(ii, ref) {
   if (ref.it.length >= 3) { flash('每隻最多 3 個小物件'); AU.sfx('ac_err'); return; }
   if (st === 'battle' && ME.board.indexOf(ref) >= 0) { flash('對戰中不能裝備戰場上的角色'); return; }
   const it = ME.items.splice(ii, 1)[0]; ref.it.push(it);
-  ref._pop = gtime + 0.3; sel = null; hideInfo();
+  ref._pop = popUntil = gtime + 0.3; sel = null; hideInfo();
   AU.sfx('ac_item'); KG.vibrate(10);
   const p = ME.board.indexOf(ref) >= 0 ? unitXY(ref) : { x: L.bench.x + benchIdx(ref) * L.cb + L.cb / 2, y: L.bench.y + L.cb / 2 };
   burst(p.x, p.y, 10, '#ffe08a', 90, 0.5, 3);
@@ -2169,13 +2177,13 @@ function doBuy(i) {
   const r = L.shopCard(i), res = E.buy(G, ME, i);
   AU.sfx('ac_buy', { pan: panX(r.x + r.w / 2) }); KG.vibrate(8);
   burst(r.x + r.w / 2, r.y + r.h / 2, 8, COSTC[U[u].c - 1], 90, 0.45, 3);
-  res.unit._pop = gtime + 0.25;
+  res.unit._pop = popUntil = gtime + 0.25;
   if (res.star.length) starUp(res.star);
   tutEvent('buy'); save(); dirty = true;
 }
 function starUp(evs) {
   const top = evs[evs.length - 1];
-  top.ref._pop = gtime + 0.5;
+  top.ref._pop = popUntil = gtime + 0.5;
   const onB = ME.board.indexOf(top.ref) >= 0, p = onB ? unitXY(top.ref) : { x: L.bench.x + benchIdx(top.ref) * L.cb + L.cb / 2, y: L.bench.y + L.cb / 2 };
   burst(p.x, p.y, 26, STARC[top.s - 1], 170, 0.8, 4); ring(p.x, p.y, L.c * 1.4, STARC[top.s - 1], 0.6);
   AU.sfx('ac_star'); AU.J.star(); KG.vibrate([15, 40, 15]);

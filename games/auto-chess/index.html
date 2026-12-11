@@ -1337,7 +1337,7 @@ const $ = id => document.getElementById(id);
 const cv = $('cv'), mcx = cv.getContext('2d');
 let cx = mcx;
 const uic = document.createElement('canvas'), ucx = uic.getContext('2d');
-let uiT = -9, uiOk = false, popUntil = 0;
+let uiT = -9, uiOk = false, popUntil = 0, uiKey = '';
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif';
 const COSTC = ['#b8b0c6', '#6fd38a', '#5fb0ff', '#c58bff', '#ffc45c'];
 const STARC = ['#e0a46b', '#e8eef7', '#ffd34d'];
@@ -1549,7 +1549,24 @@ function burst(x, y, n, col, sp, life, sz) {
 function num(x, y, v, col, big) {
   if (!SET.nums) return;
   const n = get(NUMS); if (!n) return;
-  n.on = true; n.x = x + (Math.random() - 0.5) * 10; n.y = y; n.t = 0; n.v = v; n.col = col; n.big = big;
+  n.on = true; n.x = x + (Math.random() - 0.5) * 10; n.y = y; n.t = 0; n.v = v; n.col = col; n.big = big; n.spr = null;
+}
+// 傷害數字先畫成小圖快取起來，每格只要 drawImage
+const NSPR = new Map();
+function numSpr(t, col, px) {
+  const key = t + '|' + col + '|' + Math.round(px);
+  let c = NSPR.get(key);
+  if (c) return c;
+  if (NSPR.size > 400) NSPR.clear();
+  c = document.createElement('canvas');
+  const g = c.getContext('2d'), f = '900 ' + Math.round(px * DPR) + 'px ' + FONT;
+  g.font = f; const w = Math.ceil(g.measureText(t).width + 8 * DPR), h = Math.ceil(px * DPR * 1.4 + 6 * DPR);
+  c.width = w; c.height = h;
+  g.font = f; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.lineWidth = 3 * DPR; g.strokeStyle = 'rgba(10,5,14,.85)'; g.strokeText(t, w / 2, h / 2);
+  g.fillStyle = col; g.fillText(t, w / 2, h / 2);
+  NSPR.set(key, c);
+  return c;
 }
 function ring(x, y, r, col, life) { const q = get(RINGS); if (!q) return; q.on = true; q.x = x; q.y = y; q.r = r; q.col = col; q.t = 0; q.life = life || 0.45; }
 function updFx(dt) {
@@ -1573,11 +1590,11 @@ function drawFx() {
     drawShot(s, x, y, k);
   }
   for (const n of NUMS) if (n.on) {
-    const k = n.t / 0.9, sz = (n.big ? 17 : 13) * Math.min(1.2, L.c / 46) * (k < 0.15 ? 0.7 + k * 2 : 1);
+    const k = n.t / 0.9, sc = k < 0.15 ? 0.7 + k * 2 : 1;
+    if (!n.spr) n.spr = numSpr(typeof n.v === 'string' ? n.v : Math.round(n.v) + (n.big ? '!' : ''), n.col, (n.big ? 17 : 13) * Math.min(1.2, L.c / 46));
+    const w = n.spr.width / DPR * sc, h = n.spr.height / DPR * sc;
     cx.globalAlpha = k > 0.6 ? (1 - k) / 0.4 : 1;
-    font(sz, 900); cx.textAlign = 'center'; cx.textBaseline = 'middle';
-    cx.lineWidth = 3; cx.strokeStyle = 'rgba(10,5,14,.85)'; const t = typeof n.v === 'string' ? n.v : Math.round(n.v) + (n.big ? '!' : '');
-    cx.strokeText(t, n.x, n.y - k * 26); cx.fillStyle = n.col; cx.fillText(t, n.x, n.y - k * 26);
+    cx.drawImage(n.spr, n.x - w / 2, n.y - k * 26 - h / 2, w, h);
   }
   cx.globalAlpha = 1;
 }
@@ -1611,10 +1628,10 @@ function traitList(board) {
 }
 
 /* ---------- 繪圖 ---------- */
-// 介面外框（HUD、商店、板凳…）畫在離屏 canvas，對戰中最多每 0.2 秒更新一次，省下大量文字繪製
+// 背景＋介面外框（HUD、商店、板凳…）畫在離屏 canvas，對戰中只有狀態改變才重畫，省下大量文字繪製
 function drawUi() {
   cx = ucx;
-  cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, uic.width, uic.height);
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.drawImage(bgc, 0, 0);
   cx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawHud(); drawPlayers(); drawTraits(); drawBench(); drawItems(); drawShop(); drawButtons();
   cx = mcx; uiT = gtime; uiOk = true;
@@ -1622,17 +1639,25 @@ function drawUi() {
 function draw() {
   const wasDirty = dirty;
   dirty = false;
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  if (!G) { cx.drawImage(bgc, 0, 0); return; }
+  const uk = st + (BT && BT.t > 24 ? 1 : 0);
+  const full = !uiOk || wasDirty || st !== 'battle' || uk !== uiKey || popUntil > gtime || (drag && drag.moved) || tutHl();
+  uiKey = uk;
+  if (full) drawUi();
+  // 對戰中介面沒變時，只重畫戰場那一塊（其餘畫面保留上一格）
+  const m = 16, rx = Math.max(0, L.bx - m), ry = Math.max(0, L.by - L.c * 0.4), rw = Math.min(W - rx, 7 * L.c + 2 * m), rh = 8 * L.c + L.c * 0.4 + 4;
+  if (full) cx.drawImage(uic, 0, 0);
+  else { const d = DPR; cx.drawImage(uic, rx * d, ry * d, rw * d, rh * d, rx * d, ry * d, rw * d, rh * d); }
   cx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  cx.drawImage(bgc, 0, 0, W, H);
-  if (!G) return;
-  if (!uiOk || wasDirty || st !== 'battle' || gtime - uiT > 0.2 || popUntil > gtime) drawUi();
   let sx = 0, sy = 0;
   if (shake > 0 && SET.shake) { sx = (Math.random() - 0.5) * shake * 8; sy = (Math.random() - 0.5) * shake * 8; }
-  cx.save(); cx.translate(sx, sy);
+  cx.save();
+  if (!full) { cx.beginPath(); cx.rect(rx, ry, rw, rh); cx.clip(); }
+  cx.translate(sx, sy);
   drawBoard();
   drawFx();
   cx.restore();
-  cx.drawImage(uic, 0, 0, W, H);
   if (drag && drag.moved) drawDrag();
   if (banner) drawBanner();
 }
